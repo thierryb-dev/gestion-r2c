@@ -1,0 +1,23 @@
+{% extends "club/base.html" %}{% block title %}{{ titre }}{% endblock %}{% block content %}
+<section class="page-header">
+  <div>
+    <h1>{{ titre }}</h1>
+    <p class="muted">Pour éviter les séances incomplètes, l’application demande de préparer les éléments indispensables avant la déclaration.</p>
+  </div>
+</section>
+<div class="card">
+  <h2>Pré-requis</h2>
+  <table>
+    <thead><tr><th>Élément</th><th>État</th><th>Action</th></tr></thead>
+    <tbody>
+      <tr><td>Club / association</td><td>{% if preconditions.clubs %}✅ prêt{% else %}❌ à créer{% endif %}</td><td><a class="btn" href="{% url 'club:fiche_association' %}">Fiche association</a></td></tr>
+      <tr><td>Saison sportive</td><td>{% if preconditions.saisons %}✅ prête{% else %}❌ à créer{% endif %}</td><td><a class="btn" href="{% url 'club:liste_saisons' %}">Créer / gérer les saisons</a></td></tr>
+      <tr><td>Activité</td><td>{% if preconditions.activites %}✅ prête{% else %}❌ à créer{% endif %}</td><td><a class="btn" href="{% url 'club:liste_activites' %}">Créer / gérer les activités</a></td></tr>
+      <tr><td>Lieu de rendez-vous</td><td>{% if preconditions.lieux_rdv %}✅ prêt{% else %}❌ à créer{% endif %}</td><td><a class="btn" href="{% url 'club:liste_lieux_seance' %}?type_lieu=rendez_vous">Créer un lieu RDV</a></td></tr>
+      <tr><td>Lieu réel de séance / spot</td><td>{% if preconditions.lieux_spots %}✅ prêt{% else %}❌ à créer{% endif %}</td><td><a class="btn" href="{% url 'club:liste_lieux_seance' %}?type_lieu=seance">Créer un spot / lieu de séance</a></td></tr>
+    </tbody>
+  </table>
+  <p class="muted">Exemple : rendez-vous au Château d’eau au Croisic, séance en forêt d’Escoublac à La Baule.</p>
+  <div class="actions"><a class="btn btn-primary" href="{% url 'club:creer_seance' %}">Réessayer de déclarer une séance</a><a class="btn" href="{% url 'club:liste_seances' %}">Retour aux séances</a></div>
+</div>
+{% endblock %}

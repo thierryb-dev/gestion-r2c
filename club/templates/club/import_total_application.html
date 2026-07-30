@@ -1,0 +1,31 @@
+{% extends "club/base.html" %}
+{% block title %}Importer une sauvegarde complète{% endblock %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Importer une sauvegarde complète</h1>
+    <p>Réimporte les données métier depuis un fichier ZIP créé par l’export total.</p>
+  </div>
+</section>
+
+<div class="card warning">
+  <strong>Attention :</strong> cette opération remplace les données métier actuelles : association, saisons,
+  activités, adhérents, inscriptions, séances, présences, conseil, événements et course nature.
+  Les utilisateurs Django et mots de passe ne sont pas inclus dans cette sauvegarde.
+</div>
+
+<div class="card">
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <p>
+      <label>Fichier ZIP de sauvegarde</label><br>
+      <input type="file" name="fichier" accept=".zip" required>
+    </p>
+    <p>
+      <label>Confirmation</label><br>
+      <input class="form-control" type="text" name="confirmation" placeholder="Saisir exactement : IMPORTER" required>
+    </p>
+    <button class="btn btn-primary" type="submit">Importer la sauvegarde</button>
+  </form>
+</div>
+{% endblock %}

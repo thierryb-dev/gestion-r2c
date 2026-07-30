@@ -1,0 +1,65 @@
+{% extends "club/base.html" %}
+{% block title %}Préparer le sondage{% endblock %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Préparer le sondage</h1>
+    <p>{{ seance.activite }} — {{ seance.date|date:"d/m/Y" }}{% if seance.heure_debut %} à {{ seance.heure_debut|time:"H\hi" }}{% endif %}</p>
+  </div>
+  <a class="btn" href="{% url 'club:liste_sondages' %}">Retour aux sondages</a>
+</section>
+
+<div class="stats-grid">
+  <div class="metric"><strong>{{ nb_oui }}</strong><span>Oui</span></div>
+  <div class="metric"><strong>{{ nb_non }}</strong><span>Non</span></div>
+  <div class="metric"><strong>{{ nb_sans_reponse }}</strong><span>Sans réponse</span></div>
+</div>
+
+<div class="grid two-columns">
+  <div class="card">
+    <h2>Informations du message</h2>
+    <p class="help">Le pique-nique est occasionnel : cochez-le seulement si cette sortie le prévoit.</p>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <div class="actions">
+        <button class="btn btn-primary" type="submit">Enregistrer et régénérer</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Annonce WhatsApp à copier</h2>
+    <p class="help">Message collectif d’annonce. Les réponses se font via les liens sécurisés individuels ci-dessous.</p>
+    <textarea class="form-control copy-zone" rows="18" readonly>{{ message_whatsapp }}
+
+Réponse via le lien personnel transmis à chaque adhérent : Oui / Non.</textarea>
+    <div class="actions">
+      <button class="btn" type="button" onclick="navigator.clipboard.writeText(document.querySelector('.copy-zone').value); this.innerText='Copié';">Copier le message</button>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Liens sécurisés de réponse</h2>
+  <p class="help">Chaque lien est personnel. Il permet à l’adhérent de répondre simplement Oui ou Non, avec options covoiturage{% if seance.pique_nique_possible %} et pique-nique{% endif %}.</p>
+  <div class="table-responsive">
+    <table>
+      <thead><tr><th>Adhérent</th><th>Réponse</th><th>Covoiturage</th>{% if seance.pique_nique_possible %}<th>Pique-nique</th>{% endif %}<th>Lien</th></tr></thead>
+      <tbody>
+        {% for reponse, lien in liens_reponses %}
+          <tr>
+            <td>{{ reponse.adherent.nom }} {{ reponse.adherent.prenom }}</td>
+            <td>{{ reponse.get_reponse_display }}</td>
+            <td>{{ reponse.get_covoiturage_display }}{% if reponse.places_covoiturage %} — {{ reponse.places_covoiturage }} place(s){% endif %}</td>
+            {% if seance.pique_nique_possible %}<td>{% if reponse.participe_pique_nique %}Oui{% else %}Non{% endif %}</td>{% endif %}
+            <td><input class="form-control" value="{{ lien }}" readonly onclick="this.select();"></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5">Aucun adhérent éligible pour cette séance.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

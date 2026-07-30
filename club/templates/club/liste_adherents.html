@@ -1,0 +1,31 @@
+{% extends "club/base.html" %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Adhérents</h1>
+    <p>Liste alphabétique avec recherche intelligente : nom, prénom, email ou téléphone.</p>
+  </div>
+  {% if can_club.adherents_change %}<a class="btn btn-primary" href="{% url 'club:creer_adherent' %}">Ajouter</a>{% endif %}
+</section>
+<form class="filters" method="get">
+  <input name="q" value="{{ q }}" placeholder="Exemple : DURAND Marie, 06, email…" autocomplete="off">
+  <button class="btn">Rechercher</button>
+  {% if q %}<a class="btn" href="{% url 'club:liste_adherents' %}">Réinitialiser</a>{% endif %}
+</form>
+<div class="card table-responsive">
+  <table>
+    <thead><tr><th>Nom</th><th>Prénom</th><th>Email</th><th>Téléphone</th><th>Statut</th></tr></thead>
+    <tbody>
+      {% for a in adherents %}
+      <tr>
+        <td><a href="{% url 'club:fiche_adherent' a.id %}"><strong>{{ a.nom }}</strong></a></td>
+        <td>{{ a.prenom }}</td>
+        <td>{{ a.email|default:"—" }}</td>
+        <td>{{ a.telephone|default:"—" }}</td>
+        <td>{{ a.get_statut_display }}</td>
+      </tr>
+      {% empty %}<tr><td colspan="5">Aucun adhérent.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

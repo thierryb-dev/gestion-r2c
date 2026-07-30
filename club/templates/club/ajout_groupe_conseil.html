@@ -1,0 +1,53 @@
+{% extends "club/base.html" %}{% block title %}Ajout groupé au conseil{% endblock %}{% block content %}
+<section class="page-header">
+  <div><h1>Ajout groupé au conseil</h1><p>Sélectionnez d’abord une saison sportive, puis des adhérents classés par ordre alphabétique, et associez-leur une ou plusieurs fonctions.</p></div>
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'club:liste_saisons' %}">Saisons sportives</a>
+    <a class="btn" href="{% url 'club:import_google_contacts' %}">Importer adhérents</a>
+    <a class="btn" href="{% url 'club:creer_adherent' %}">Créer un adhérent</a>
+    <a class="btn" href="{% url 'club:liste_conseil' %}">Retour</a>
+  </div>
+</section>
+
+{% if not saisons %}
+<div class="card warning">
+  <h2>Saison sportive obligatoire</h2>
+  <p>Avant l’ajout groupé au conseil, créez une saison sportive. Les mandats du conseil doivent être rattachés à une saison.</p>
+  <div class="actions"><a class="btn btn-primary" href="{% url 'club:liste_saisons' %}">Créer une saison sportive</a></div>
+</div>
+{% endif %}
+
+{% if adherents_disponibles_count == 0 %}
+<div class="card warning">
+  <h2>Aucun adhérent disponible</h2>
+  <p>Avant l’ajout groupé au conseil, importez les adhérents depuis Google Contacts ou créez-les manuellement. Les membres du conseil sont ensuite sélectionnés parmi ces adhérents.</p>
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'club:import_google_contacts' %}">Importer depuis Google Contacts</a>
+    <a class="btn" href="{% url 'club:creer_adherent' %}">Créer un adhérent</a>
+  </div>
+</div>
+{% endif %}
+
+{% if fonctions_actives_count == 0 %}
+<div class="card warning">
+  <h2>Aucune fonction active</h2>
+  <p>Créez au moins une fonction du conseil avant de lancer l’ajout groupé.</p>
+  <div class="actions"><a class="btn btn-primary" href="{% url 'club:liste_fonctions_conseil' %}">Gérer les fonctions</a></div>
+</div>
+{% endif %}
+
+<form method="get" class="card grid-3">
+  <p><label>Saison</label><select class="form-control" name="saison">{% for s in saisons %}<option value="{{ s.id }}" {% if saison and s.id == saison.id %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></p>
+  <p><label>Recherche adhérent</label><input class="form-control" name="q" value="{{ request.GET.q }}" placeholder="Nom, prénom, email ou téléphone" autocomplete="off"></p>
+  <p><button class="btn btn-primary" type="submit">Afficher</button>{% if request.GET.q %}<a class="btn" href="{% url 'club:ajouter_membres_conseil_groupe' %}?saison={{ saison.id }}">Réinitialiser</a>{% endif %}</p>
+</form>
+<form method="post" class="card">{% csrf_token %}
+  <input type="hidden" name="saison" value="{{ saison.id }}">
+  <div class="grid-2">
+    <p><label>Fonctions à ajouter</label><select class="form-control" name="fonctions" multiple size="6">{% for f in fonctions %}<option value="{{ f.id }}" {% if f.id in fonctions_selectionnees %}selected{% endif %}>{{ f.ordre_affichage }} — {{ f.nom }}</option>{% endfor %}</select><small>Maintenez Ctrl pour choisir plusieurs fonctions.</small></p>
+    <p class="help-card">Les adhérents déjà membres seront mis à jour et les nouvelles fonctions seront ajoutées sans doublon.</p>
+  </div>
+  <div class="actions"><button class="btn" type="button" onclick="document.querySelectorAll('.check-adherent').forEach(c=>c.checked=true)">Tout sélectionner</button><button class="btn" type="button" onclick="document.querySelectorAll('.check-adherent').forEach(c=>c.checked=false)">Tout décocher</button><button class="btn btn-primary" type="submit">Enregistrer</button></div>
+  <div class="table-responsive"><table><thead><tr><th></th><th>Nom</th><th>Prénom</th><th>Email</th><th>Téléphone</th><th>Déjà membre</th></tr></thead><tbody>{% for a in adherents %}<tr><td><input class="check-adherent" type="checkbox" name="adherents" value="{{ a.id }}" {% if a.id in membres_existants %}checked{% endif %}></td><td><strong>{{ a.nom }}</strong></td><td>{{ a.prenom }}</td><td>{{ a.email|default:"—" }}</td><td>{{ a.telephone|default:"—" }}</td><td>{% if a.id in membres_existants %}Oui{% else %}Non{% endif %}</td></tr>{% empty %}<tr><td colspan="6">Aucun adhérent disponible. Utilisez le bouton “Importer adhérents”.</td></tr>{% endfor %}</tbody></table></div>
+</form>
+{% endblock %}

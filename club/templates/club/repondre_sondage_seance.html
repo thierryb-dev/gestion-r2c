@@ -1,0 +1,22 @@
+{% extends "club/base.html" %}
+{% block title %}Réponse séance{% endblock %}
+{% block content %}
+<section class="page-header public-answer">
+  <div>
+    <h1>{{ seance.activite }}</h1>
+    <p>{{ seance.date|date:"d/m/Y" }}{% if seance.heure_debut %} à {{ seance.heure_debut|time:"H\hi" }}{% endif %}</p>
+    <p><strong>Rendez-vous :</strong> {{ seance.lieu_rendez_vous_effectif }}</p>
+    <p><strong>Lieu / spot :</strong> {{ seance.lieu_seance_effectif }}</p>
+  </div>
+</section>
+
+<div class="card public-card">
+  <h2>Bonjour {{ reponse.adherent.prenom }}</h2>
+  <p>Participerez-vous à cette séance ?</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="btn btn-primary btn-large" type="submit">Valider ma réponse</button>
+  </form>
+</div>
+{% endblock %}

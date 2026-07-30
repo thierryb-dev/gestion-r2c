@@ -1,0 +1,57 @@
+{% extends "club/base.html" %}
+{% block title %}Vue d'ensemble{% endblock %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Vue d'ensemble</h1>
+    <p>Saison active : {{ saison|default:"Aucune saison active" }}</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'club:liste_lieux_seance' %}">Gérer les lieux</a>
+    <a class="btn btn-primary" href="{% url 'club:creer_seance' %}">Déclarer une séance</a>
+  </div>
+</section>
+
+<div class="card parcours-card">
+  <div class="parcours-header">
+    <div>
+      <h2>Parcours utilisateur conseillé</h2>
+      <p class="muted">Suivez les étapes dans l’ordre pour éviter les blocages : saison avant adhésions, lieux avant séance, inscriptions avant pointage.</p>
+    </div>
+    <div class="progress-ring" aria-label="Progression du paramétrage">
+      <strong>{{ progression_parcours.pourcentage }}%</strong>
+      <span>{{ progression_parcours.ok }}/{{ progression_parcours.total }}</span>
+    </div>
+  </div>
+
+  <div class="workflow-steps">
+    {% for etape in etapes_parcours %}
+    <article class="workflow-step {% if etape.ok %}is-ok{% else %}is-missing{% endif %}">
+      <div class="step-number">{{ etape.numero }}</div>
+      <div>
+        <h3>{{ etape.titre }}</h3>
+        <p>{{ etape.texte }}</p>
+        <a class="btn {% if not etape.ok %}btn-primary{% endif %}" href="{{ etape.url }}">{{ etape.action }}</a>
+      </div>
+      <span class="step-status">{% if etape.ok %}OK{% else %}À faire{% endif %}</span>
+    </article>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="grid">
+  <div class="card"><h2>Adhérents actifs</h2><p class="metric">{{ nb_adherents }}</p></div>
+  <div class="card"><h2>Adhérents sur la saison</h2><p class="metric">{{ nb_adherents_saison }}</p></div>
+  <div class="card"><h2>Inscriptions actives</h2><p class="metric">{{ nb_inscriptions_actives }}</p></div>
+  <div class="card"><h2>Lieux actifs</h2><p class="metric">{{ nb_lieux }}</p></div>
+  <div class="card"><h2>Séances à pointer</h2><p class="metric">{{ nb_seances_a_pointer }}</p></div>
+</div>
+
+<div class="card">
+  <div class="section-title-row">
+    <h2>Prochaines séances</h2>
+    <a href="{% url 'club:liste_seances' %}">Voir toutes les séances</a>
+  </div>
+  {% include "club/_table_seances.html" with seances=prochaines_seances pointage=True %}
+</div>
+{% endblock %}

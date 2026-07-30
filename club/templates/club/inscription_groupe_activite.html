@@ -1,0 +1,86 @@
+{% extends "club/base.html" %}
+{% block title %}Inscription groupée{% endblock %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Inscription groupée à une activité</h1>
+    <p>Sélectionnez une saison et une activité, puis cochez les adhérents qui participent.</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'club:liste_inscriptions' %}">Retour aux inscriptions</a>
+  </div>
+</section>
+
+<div class="card">
+  <form method="get" class="grid">
+    {{ form.as_p }}
+    <p><label>Recherche adhérent</label><input class="form-control" name="q" value="{{ request.GET.q }}" placeholder="Nom, prénom, email ou téléphone" autocomplete="off"></p>
+    <p><button class="btn btn-primary" type="submit">Afficher les adhérents</button></p>
+  </form>
+</div>
+
+{% if saison and activite %}
+<form method="post">
+  {% csrf_token %}<input type="hidden" name="q" value="{{ request.GET.q }}">
+  <input type="hidden" name="action" value="enregistrer">
+  <input type="hidden" name="saison" value="{{ saison.id }}">
+  <input type="hidden" name="activite" value="{{ activite.id }}">
+  <input type="hidden" name="date_debut_defaut" value="{{ form.cleaned_data.date_debut_defaut|date:'Y-m-d' }}">
+
+  <section class="page-header compact">
+    <div>
+      <h2>{{ activite.nom }} — {{ saison.nom }}</h2>
+      <p>{{ lignes|length }} adhérent(s) affiché(s). La date proposée correspond par défaut à l’adhésion/réadhésion club de la saison, puis peut être ajustée individuellement jusqu’à la fin de saison.</p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" onclick="document.querySelectorAll('.js-inscription-check').forEach(c => c.checked = true)">Tout sélectionner</button>
+      <button type="button" class="btn" onclick="document.querySelectorAll('.js-inscription-check').forEach(c => c.checked = false)">Tout décocher</button>
+      <button class="btn btn-primary" type="submit">Enregistrer les adhésions</button>
+    </div>
+  </section>
+
+  <div class="card table-responsive">
+    <table>
+      <thead>
+        <tr>
+          <th>Inscrit</th>
+          <th>Adhérent</th>
+          <th>Email</th>
+          <th>Téléphone</th>
+          <th>Date adhésion club saison</th>
+          <th>Date début activité</th>
+          <th>État actuel</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ligne in lignes %}
+          <tr>
+            <td>
+              <input class="js-inscription-check" type="checkbox" name="adherents" value="{{ ligne.adherent.id }}" {% if ligne.checked %}checked{% endif %}>
+            </td>
+            <td>
+              <a href="{% url 'club:fiche_adherent' ligne.adherent.id %}">{{ ligne.adherent.nom }} {{ ligne.adherent.prenom }}</a>
+            </td>
+            <td>{{ ligne.adherent.email|default:"—" }}</td>
+            <td>{{ ligne.adherent.telephone|default:"—" }}</td>
+            <td>{% if ligne.adhesion_saison %}{{ ligne.adhesion_saison.date_adhesion|date:'d/m/Y' }}{% else %}<span class="muted">Non renseignée</span>{% endif %}</td>
+            <td>
+              <input class="form-control" type="date" name="date_debut_{{ ligne.adherent.id }}" value="{{ ligne.date_debut|date:'Y-m-d' }}" min="{{ ligne.date_min|date:'Y-m-d' }}" max="{{ saison.date_fin|date:'Y-m-d' }}" title="La date doit être postérieure ou égale à l’adhésion club de la saison.">
+            </td>
+            <td>
+              {% if ligne.inscription %}
+                {% if ligne.inscription.active %}Déjà inscrit{% else %}Inscription inactive{% endif %}
+              {% else %}
+                Non inscrit
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7">Aucun adhérent actif ou invité pour cette association.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

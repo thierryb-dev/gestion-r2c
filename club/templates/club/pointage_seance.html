@@ -1,0 +1,69 @@
+{% extends "club/base.html" %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Pointage de la séance</h1>
+    <p class="muted">
+      {{ seance.activite }} — {{ seance.date|date:"d/m/Y" }}.
+      Seuls les adhérents inscrits à cette activité à cette date sont proposés au pointage.
+    </p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'club:liste_seances' %}">Séances déclarées</a>
+    {% if can_club.seances_change %}<a class="btn" href="{% url 'club:modifier_seance' seance.id %}">Modifier la séance</a>{% endif %}
+  </div>
+</section>
+
+<div class="card">
+  <h2>Rappel séance</h2>
+  <div class="kpi-grid">
+    <div class="kpi"><span>Rendez-vous</span><strong>{{ seance.lieu_rendez_vous_effectif }}</strong></div>
+    <div class="kpi"><span>Lieu de séance / spot</span><strong>{{ seance.lieu_seance_effectif }}</strong></div>
+    <div class="kpi"><span>Adhérents éligibles</span><strong>{{ nb_eligibles }}</strong></div>
+  </div>
+</div>
+
+{% if presences %}
+<form method="post" class="card">
+  {% csrf_token %}
+  <div class="table-responsive">
+    <table>
+      <thead>
+        <tr><th>Adhérent</th><th>Statut</th><th>Commentaire</th></tr>
+      </thead>
+      <tbody>
+        {% for p in presences %}
+        <tr>
+          <td><strong>{{ p.adherent.nom }}</strong> {{ p.adherent.prenom }}</td>
+          <td>
+            <select class="form-control" name="statut_{{ p.id }}">
+              {% for value,label in p.STATUT_CHOICES %}
+              <option value="{{ value }}" {% if p.statut == value %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </td>
+          <td><input class="form-control" name="commentaire_{{ p.id }}" value="{{ p.commentaire }}" maxlength="255"></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="actions"><button class="btn btn-primary" type="submit">Enregistrer le pointage</button></div>
+</form>
+{% else %}
+<div class="card warning-card">
+  <h2>Aucun adhérent à pointer</h2>
+  <p>
+    Aucun adhérent n’est inscrit à <strong>{{ seance.activite }}</strong> à la date du
+    <strong>{{ seance.date|date:"d/m/Y" }}</strong>.
+  </p>
+  <p class="muted">
+    Vérifiez les adhésions saisonnières et les inscriptions à l’activité : une personne dont l’inscription commence après la séance ne doit pas apparaître ici.
+  </p>
+  <div class="actions">
+    <a class="btn" href="{% url 'club:liste_inscriptions_par_activite' %}?saison={{ seance.saison_id }}&activite={{ seance.activite_id }}">Voir les inscriptions de cette activité</a>
+    {% if can_club.inscriptions_change %}<a class="btn btn-primary" href="{% url 'club:inscription_groupe_activite' %}?saison={{ seance.saison_id }}&activite={{ seance.activite_id }}">Inscrire des adhérents</a>{% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "club/base.html" %}
+{% block title %}Retirer d'une activité{% endblock %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Retirer un adhérent d’une activité</h1>
+    <p>Retrait sécurisé : l’historique statistique est conservé si des pointages existent.</p>
+  </div>
+  <div class="actions">
+    {% if next %}<a class="btn" href="{{ next }}">Retour</a>{% else %}<a class="btn" href="{% url 'club:liste_inscriptions_par_activite' %}">Retour</a>{% endif %}
+  </div>
+</section>
+
+<div class="card">
+  <h2>{{ inscription.adherent.nom }} {{ inscription.adherent.prenom }}</h2>
+  <p><strong>Activité :</strong> {{ inscription.activite.nom }}</p>
+  <p><strong>Saison :</strong> {{ inscription.saison.nom }}</p>
+  <p><strong>Début activité :</strong> {{ inscription.date_debut|date:"d/m/Y" }}</p>
+  <p><strong>Présences/statistiques liées :</strong> {{ presences_count }}</p>
+
+  {% if peut_etre_supprimee %}
+    <div class="alert success">
+      Aucun pointage statistique n’est lié à cette inscription : elle peut être supprimée complètement.
+    </div>
+  {% else %}
+    <div class="alert warning">
+      Des pointages existent déjà. L’inscription ne sera pas supprimée physiquement : elle sera clôturée et rendue inactive afin de conserver les statistiques.
+    </div>
+  {% endif %}
+
+  <form method="post">
+    {% csrf_token %}
+    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+    {% if not peut_etre_supprimee %}
+      <p>
+        <label for="date_retrait">Date de fin d’activité</label>
+        <input type="date" id="date_retrait" name="date_retrait" value="{{ date_retrait_defaut|date:'Y-m-d' }}" min="{{ inscription.date_debut|date:'Y-m-d' }}" max="{{ inscription.saison.date_fin|date:'Y-m-d' }}">
+        <small>La date doit rester comprise entre le début d’activité et la fin de saison.</small>
+      </p>
+    {% endif %}
+    <div class="actions">
+      <button class="btn btn-danger" type="submit">
+        {% if peut_etre_supprimee %}Supprimer l’inscription{% else %}Clôturer l’inscription{% endif %}
+      </button>
+      <a class="btn" href="{% url 'club:liste_inscriptions_par_activite' %}">Annuler</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

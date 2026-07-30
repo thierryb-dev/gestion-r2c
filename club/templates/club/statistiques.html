@@ -1,0 +1,81 @@
+{% extends "club/base.html" %}
+{% block title %}Statistiques{% endblock %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Statistiques</h1>
+    <p>Indicateurs globaux du club, par activité et par adhérent. Les séances annulées et les statuts “Non concerné” sont exclus des calculs.</p>
+  </div>
+</section>
+
+<form class="card filters" method="get">
+  {{ form.as_p }}
+  <div class="actions">
+    <button class="btn btn-primary" type="submit">Filtrer</button>
+    <a class="btn" href="{% url 'club:statistiques' %}">Réinitialiser</a>
+  </div>
+</form>
+
+{% if stats %}
+  <section class="grid stats-grid">
+    <div class="card"><h2>Séances comptées</h2><p class="metric">{{ stats.kpis.nb_seances }}</p></div>
+    <div class="card"><h2>Pointages</h2><p class="metric">{{ stats.kpis.total }}</p></div>
+    <div class="card"><h2>Taux présence</h2><p class="metric">{{ stats.kpis.taux_presence }}%</p><p class="muted">Présents uniquement</p></div>
+    <div class="card"><h2>Score moyen</h2><p class="metric">{{ stats.kpis.score_moyen }}%</p><p class="muted">Présent=100, excusé=50, absent=0</p></div>
+    <div class="card"><h2>Présents</h2><p class="metric">{{ stats.kpis.presents }}</p></div>
+    <div class="card"><h2>Excusés</h2><p class="metric">{{ stats.kpis.excuses }}</p></div>
+    <div class="card"><h2>Absents</h2><p class="metric">{{ stats.kpis.absents }}</p></div>
+    <div class="card"><h2>Séances annulées</h2><p class="metric">{{ stats.kpis.nb_seances_annulees_exclues }}</p><p class="muted">Visibles mais exclues</p></div>
+  </section>
+
+  <section class="card">
+    <h2>Lecture collective</h2>
+    <div class="grid">
+      <div><strong>Moyenne des scores adhérents :</strong> {{ stats.kpis.moyenne_scores_adherents }}%</div>
+      <div><strong>Médiane des scores adhérents :</strong> {{ stats.kpis.mediane_scores_adherents }}%</div>
+      <div><strong>Score mini / maxi :</strong> {{ stats.kpis.minimum_score_adherent }}% / {{ stats.kpis.maximum_score_adherent }}%</div>
+      <div><strong>Adhérents dans la sélection :</strong> {{ stats.kpis.nb_adherents_selection }}</div>
+    </div>
+  </section>
+
+  <section class="card table-responsive">
+    <h2>Statistiques par activité</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Activité</th><th>Séances</th><th>Pointages</th><th>Présents</th><th>Excusés</th><th>Absents</th><th>Taux présence</th><th>Score</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in stats.activites %}
+          <tr>
+            <td>{{ l.activite.nom }}</td><td>{{ l.nb_seances }}</td><td>{{ l.total }}</td><td>{{ l.presents }}</td><td>{{ l.excuses }}</td><td>{{ l.absents }}</td><td>{{ l.taux_presence }}%</td><td>{{ l.score_moyen }}%</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8">Aucune donnée d’activité sur cette sélection.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card table-responsive">
+    <h2>Statistiques par adhérent</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Adhérent</th><th>Pointages</th><th>Présents</th><th>Excusés</th><th>Absents</th><th>Taux présence</th><th>Score</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in stats.adherents %}
+          <tr>
+            <td>{{ l.adherent.nom }} {{ l.adherent.prenom }}</td><td>{{ l.total }}</td><td>{{ l.presents }}</td><td>{{ l.excuses }}</td><td>{{ l.absents }}</td><td>{{ l.taux_presence }}%</td><td>{{ l.score_moyen }}%</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7">Aucun adhérent dans cette sélection.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+{% endif %}
+{% endblock %}

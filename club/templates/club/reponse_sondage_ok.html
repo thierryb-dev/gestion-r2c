@@ -1,0 +1,10 @@
+{% extends "club/base.html" %}
+{% block title %}Réponse enregistrée{% endblock %}
+{% block content %}
+<div class="card public-card">
+  <h1>Merci {{ reponse.adherent.prenom }}</h1>
+  <p>Votre réponse a bien été enregistrée : <strong>{{ reponse.get_reponse_display }}</strong>.</p>
+  {% if reponse.covoiturage != 'aucun' %}<p>Covoiturage : {{ reponse.get_covoiturage_display }}{% if reponse.places_covoiturage %} — {{ reponse.places_covoiturage }} place(s){% endif %}</p>{% endif %}
+  {% if reponse.seance.pique_nique_possible %}<p>Pique-nique : {% if reponse.participe_pique_nique %}Oui{% else %}Non{% endif %}</p>{% endif %}
+</div>
+{% endblock %}

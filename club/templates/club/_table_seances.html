@@ -1,0 +1,45 @@
+<div class="table-responsive">
+  <table>
+    <thead>
+      <tr>
+        <th>Date</th>
+        <th>Heure</th>
+        <th>Activité</th>
+        <th>Rendez-vous</th>
+        <th>Lieu séance</th>
+        <th>Coachs</th>
+        <th>Statut</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for seance in seances %}
+      <tr>
+        <td><strong>{{ seance.date|date:"d/m/Y" }}</strong></td>
+        <td>{% if seance.heure_debut %}{{ seance.heure_debut|time:"H:i" }}{% else %}—{% endif %}{% if seance.heure_fin %} - {{ seance.heure_fin|time:"H:i" }}{% endif %}</td>
+        <td>{{ seance.activite }}</td>
+        <td>{{ seance.lieu_rendez_vous_effectif }}</td>
+        <td>{{ seance.lieu_seance_effectif }}</td>
+        <td>{% for c in seance.coachs.all %}{{ c }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</td>
+        <td>
+          {% if seance.annulee %}<span class="badge danger">Annulée</span> {{ seance.get_motif_annulation_display }}
+          {% elif seance.cloturee %}<span class="badge muted">Clôturée</span>
+          {% else %}<span class="badge success">Ouverte</span>{% endif %}
+        </td>
+        <td class="actions-cell">
+          {% if pointage and not seance.annulee %}
+            <a href="{% url 'club:detail_seance' seance.id %}">Voir</a> · <a href="{% url 'club:pointer_seance' seance.id %}">Pointer</a>
+          {% else %}
+            <a href="{% url 'club:detail_seance' seance.id %}">Voir</a>
+            {% if can_club.seances_change %} · <a href="{% url 'club:modifier_seance' seance.id %}">Modifier</a>{% endif %}
+            {% if not seance.annulee %} · <a href="{% url 'club:preparer_sondage_seance' seance.id %}">Sondage</a>{% endif %}
+            {% if can_club.seances_change %} · <a class="text-danger" href="{% url 'club:supprimer_seance' seance.id %}">Supprimer</a>{% endif %}
+          {% endif %}
+        </td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="8">Aucune séance déclarée.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

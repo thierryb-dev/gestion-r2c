@@ -1,0 +1,74 @@
+{% extends "club/base.html" %}
+{% block title %}Renouvellement groupé{% endblock %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Renouvellement groupé des adhésions</h1>
+    <p>Créez ou mettez à jour les adhésions club pour une saison, avec date de réadhésion individuelle.</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'club:liste_adhesions_saison' %}">Liste des adhésions</a>
+    <a class="btn" href="{% url 'club:inscription_groupe_activite' %}">Inscription aux activités</a>
+  </div>
+</section>
+
+<div class="card">
+  <form method="get" class="grid">
+    {{ form.as_p }}
+    <p><label>Recherche adhérent</label><input class="form-control" name="q" value="{{ request.GET.q }}" placeholder="Nom, prénom, email ou téléphone"></p>
+    <p><button class="btn btn-primary" type="submit">Afficher les adhérents</button></p>
+  </form>
+</div>
+
+{% if saison %}
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="enregistrer">
+  <input type="hidden" name="q" value="{{ request.GET.q }}">
+  <input type="hidden" name="saison" value="{{ saison.id }}">
+  <input type="hidden" name="date_adhesion_defaut" value="{{ form.cleaned_data.date_adhesion_defaut|date:'Y-m-d' }}">
+  <input type="hidden" name="statut" value="{{ form.cleaned_data.statut }}">
+
+  <section class="page-header compact">
+    <div>
+      <h2>{{ saison.nom }}</h2>
+      <p>La date d’adhésion doit être comprise entre le {{ saison.date_debut|date:'d/m/Y' }} et le {{ saison.date_fin|date:'d/m/Y' }}.</p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" onclick="document.querySelectorAll('.js-adhesion-check').forEach(c => c.checked = true)">Tout sélectionner</button>
+      <button type="button" class="btn" onclick="document.querySelectorAll('.js-adhesion-check').forEach(c => c.checked = false)">Tout décocher</button>
+      <button class="btn btn-primary" type="submit">Enregistrer les adhésions</button>
+    </div>
+  </section>
+
+  <div class="card table-responsive">
+    <table>
+      <thead>
+        <tr>
+          <th>Adhérent saison</th>
+          <th>Nom</th>
+          <th>Email</th>
+          <th>Téléphone</th>
+          <th>Date adhésion / réadhésion</th>
+          <th>État actuel</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ligne in lignes %}
+        <tr>
+          <td><input class="js-adhesion-check" type="checkbox" name="adherents" value="{{ ligne.adherent.id }}" {% if ligne.checked %}checked{% endif %}></td>
+          <td>{{ ligne.adherent.nom }} {{ ligne.adherent.prenom }}</td>
+          <td>{{ ligne.adherent.email|default:'—' }}</td>
+          <td>{{ ligne.adherent.telephone|default:'—' }}</td>
+          <td><input class="form-control" type="date" name="date_adhesion_{{ ligne.adherent.id }}" value="{{ ligne.date_adhesion|date:'Y-m-d' }}" min="{{ saison.date_debut|date:'Y-m-d' }}" max="{{ saison.date_fin|date:'Y-m-d' }}"></td>
+          <td>{% if ligne.adhesion %}{{ ligne.adhesion.get_statut_display }}{% else %}Pas encore adhérent saison{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6">Aucun adhérent actif ou invité pour cette association.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

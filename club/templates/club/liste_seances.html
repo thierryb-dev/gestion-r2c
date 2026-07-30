@@ -1,0 +1,50 @@
+{% extends "club/base.html" %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Séances déclarées</h1>
+    <p class="muted">Déclarez les séances en amont, vérifiez les lieux et modifiez-les avant le sondage ou le pointage.</p>
+  </div>
+  <div class="actions">
+    {% if can_club.seances_change %}<a class="btn" href="{% url 'club:liste_lieux_seance' %}">Gérer les lieux</a>{% endif %}
+    {% if can_club.seances_change %}<a class="btn btn-primary" href="{% url 'club:creer_seance' %}">Déclarer une séance</a>{% endif %}
+  </div>
+</section>
+
+<div class="card">
+  <form method="get" class="filters-grid">
+    <p>
+      <label>Recherche</label>
+      <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Activité, lieu, coach...">
+    </p>
+    <p>
+      <label>Saison</label>
+      <select class="form-control" name="saison">
+        <option value="">Toutes</option>
+        {% for saison in saisons %}<option value="{{ saison.id }}" {% if saison_id == saison.id|stringformat:"s" %}selected{% endif %}>{{ saison.nom }}</option>{% endfor %}
+      </select>
+    </p>
+    <p>
+      <label>Activité</label>
+      <select class="form-control" name="activite">
+        <option value="">Toutes</option>
+        {% for activite in activites %}<option value="{{ activite.id }}" {% if activite_id == activite.id|stringformat:"s" %}selected{% endif %}>{{ activite.nom }}</option>{% endfor %}
+      </select>
+    </p>
+    <p>
+      <label>Statut</label>
+      <select class="form-control" name="statut">
+        <option value="" {% if not statut %}selected{% endif %}>Tous</option>
+        <option value="ouverte" {% if statut == 'ouverte' %}selected{% endif %}>Ouverte</option>
+        <option value="cloturee" {% if statut == 'cloturee' %}selected{% endif %}>Clôturée</option>
+        <option value="annulee" {% if statut == 'annulee' %}selected{% endif %}>Annulée</option>
+      </select>
+    </p>
+    <p class="filter-actions"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="{% url 'club:liste_seances' %}">Réinitialiser</a></p>
+  </form>
+</div>
+
+<div class="card">
+  {% include "club/_table_seances.html" with seances=seances pointage=False %}
+</div>
+{% endblock %}

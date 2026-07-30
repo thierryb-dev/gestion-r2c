@@ -1,0 +1,66 @@
+{% extends "club/base.html" %}
+{% block title %}{{ titre }}{% endblock %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>{{ titre }}</h1>
+    <p>Vérifiez d’abord la saison sportive, puis recherchez l’adhérent par nom, prénom, email ou téléphone. L’objectif est d’éviter de dérouler toute la liste.</p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'club:liste_saisons' %}">Saisons sportives</a>
+    <a class="btn" href="{% url 'club:import_google_contacts' %}">Importer adhérents</a>
+    <a class="btn" href="{% url 'club:creer_adherent' %}">Créer un adhérent</a>
+    <a class="btn" href="{% url 'club:liste_conseil' %}">Retour au conseil</a>
+  </div>
+</section>
+
+{% if saisons_count == 0 %}
+<div class="card warning">
+  <h2>Saison sportive obligatoire</h2>
+  <p>Avant d’ajouter un membre au conseil, créez une saison sportive. Le mandat doit être rattaché à une saison.</p>
+  <div class="actions"><a class="btn btn-primary" href="{% url 'club:liste_saisons' %}">Créer une saison sportive</a></div>
+</div>
+{% endif %}
+
+{% if adherents_disponibles_count == 0 %}
+<div class="card warning">
+  <h2>Aucun adhérent disponible</h2>
+  <p>Le conseil d’administration est composé d’adhérents. Avant d’ajouter un membre, importez les contacts Google ou créez au moins un adhérent.</p>
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'club:import_google_contacts' %}">Importer depuis Google Contacts</a>
+    <a class="btn" href="{% url 'club:creer_adherent' %}">Créer un adhérent</a>
+  </div>
+</div>
+{% endif %}
+
+{% if fonctions_actives_count == 0 %}
+<div class="card warning">
+  <h2>Aucune fonction active</h2>
+  <p>Créez au moins une fonction du conseil avant d’enregistrer un membre.</p>
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'club:liste_fonctions_conseil' %}">Gérer les fonctions</a>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <form method="get" class="filters">
+    <label>Recherche adhérent</label>
+    <input class="form-control" type="search" name="q" value="{{ recherche_adherent }}" placeholder="Exemple : dur mar, 06 12, marie@example.fr">
+    <button class="btn btn-primary" type="submit">Rechercher</button>
+    <a class="btn" href="{% if mode == 'modification' %}{% url 'club:modifier_membre_conseil' membre.id %}{% else %}{% url 'club:creer_membre_conseil' %}{% endif %}">Réinitialiser</a>
+  </form>
+</div>
+
+<div class="card">
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="recherche_adherent" value="{{ recherche_adherent }}">
+    {{ form.as_p }}
+    <div class="actions">
+      <button class="btn btn-primary" type="submit">Enregistrer</button>
+      <a class="btn" href="{% url 'club:liste_conseil' %}">Retour au conseil</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,15 @@
+[Unit]
+Description=Gestion R2C Django/Gunicorn
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/gestion-r2c
+EnvironmentFile=/var/www/gestion-r2c/.env
+ExecStart=/var/www/gestion-r2c/venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8001 --workers 3
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

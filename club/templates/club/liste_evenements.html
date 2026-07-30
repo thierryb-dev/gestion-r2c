@@ -1,0 +1,4 @@
+{% extends "club/base.html" %}{% block title %}Événements{% endblock %}{% block content %}
+<section class="page-header"><div><h1>Événements club</h1><p>Sorties, repas, réunions et réponses sécurisées.</p></div><a class="btn btn-primary" href="{% url 'club:creer_evenement' %}">Créer un événement</a></section>
+<div class="card table-responsive"><table><thead><tr><th>Date</th><th>Titre</th><th>Type</th><th>Oui</th><th>Non</th><th>Attente</th><th></th></tr></thead><tbody>{% for e in evenements %}<tr><td>{{ e.date_debut|date:"d/m/Y H:i" }}</td><td>{{ e.titre }}</td><td>{{ e.get_type_evenement_display }}</td><td>{{ e.nb_oui }}</td><td>{{ e.nb_non }}</td><td>{{ e.nb_attente }}</td><td><a href="{% url 'club:detail_evenement' e.id %}">Ouvrir</a></td></tr>{% empty %}<tr><td colspan="7">Aucun événement.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

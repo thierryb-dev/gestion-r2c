@@ -1,0 +1,4 @@
+{% extends "club/base.html" %}{% block title %}Réponse événement{% endblock %}{% block content %}
+<section class="page-header"><div><h1>{{ evenement.titre }}</h1><p>Réponse sécurisée pour {{ reponse.personne_affichee }}.</p></div></section>
+<div class="card"><form method="post">{% csrf_token %}{{ form.as_p }}<button class="btn btn-primary" type="submit">Enregistrer ma réponse</button></form></div>
+{% endblock %}

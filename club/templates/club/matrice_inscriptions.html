@@ -1,0 +1,5 @@
+{% extends "club/base.html" %}{% block title %}Matrice activités{% endblock %}{% block content %}
+<section class="page-header"><div><h1>Matrice des activités</h1><p>Saison : {{ saison|default:"Aucune" }}</p></div><a class="btn" href="{% url 'club:liste_inscriptions' %}">Liste détaillée</a></section>
+<div class="card"><form method="get"><label>Saison</label> <select name="saison" class="form-control">{% for s in saisons %}<option value="{{ s.id }}" {% if saison and s.id == saison.id %}selected{% endif %}>{{ s }}</option>{% endfor %}</select> <button class="btn btn-primary" type="submit">Afficher</button></form></div>
+<div class="card table-responsive"><table><thead><tr><th>Adhérent</th>{% for a in activites %}<th>{{ a.nom }}</th>{% endfor %}</tr></thead><tbody>{% for ligne in lignes %}<tr><td>{{ ligne.adherent.nom }} {{ ligne.adherent.prenom }}</td>{% for c in ligne.cases %}<td>{% if c.inscrit %}✅{% else %}—{% endif %}</td>{% endfor %}</tr>{% empty %}<tr><td>Aucun adhérent.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

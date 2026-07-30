@@ -1,0 +1,41 @@
+{% extends "club/base.html" %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Lieux de rendez-vous et lieux réels de séance</h1>
+    <p class="muted">Distinguez le point de rassemblement et le spot réel. Exemple : rendez-vous au Château d'eau au Croisic, séance en forêt d'Escoublac à La Baule.</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'club:liste_seances' %}">Retour aux séances</a>
+    {% if can_club.seances_change %}<a class="btn btn-primary" href="{% url 'club:creer_lieu_seance' %}">Créer un lieu</a>{% endif %}
+  </div>
+</section>
+
+<div class="card">
+  <form method="get" class="filters-grid">
+    <p><label>Recherche</label><input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Château, Escoublac, Le Croisic, La Baule..."></p>
+    <p><label>Type</label><select class="form-control" name="type_lieu"><option value="">Tous</option>{% for value,label in types_lieux %}<option value="{{ value }}" {% if type_lieu == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></p>
+    <p class="filter-actions"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="{% url 'club:liste_lieux_seance' %}">Réinitialiser</a></p>
+  </form>
+</div>
+
+<div class="card table-responsive">
+  <table>
+    <thead><tr><th>Nom</th><th>Type</th><th>Commune</th><th>Adresse / précisions</th><th>Actif</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for lieu in lieux %}
+      <tr>
+        <td><strong>{{ lieu.nom }}</strong></td>
+        <td>{{ lieu.get_type_lieu_display }}</td>
+        <td>{{ lieu.commune|default:"—" }}</td>
+        <td>{{ lieu.adresse|default:"" }}{% if lieu.precisions %}<br><span class="muted">{{ lieu.precisions }}</span>{% endif %}</td>
+        <td>{% if lieu.actif %}Oui{% else %}Non{% endif %}</td>
+        <td>{% if can_club.seances_change %}<a href="{% url 'club:modifier_lieu_seance' lieu.id %}">Modifier</a> · <a class="text-danger" href="{% url 'club:supprimer_lieu_seance' lieu.id %}">Supprimer</a>{% else %}—{% endif %}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="6">Aucun lieu enregistré.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

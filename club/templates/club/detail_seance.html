@@ -1,0 +1,47 @@
+{% extends "club/base.html" %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Séance déclarée</h1>
+    <p class="muted">Vérifiez les informations avant de préparer le sondage WhatsApp ou de passer au pointage.</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'club:liste_seances' %}">Liste des séances</a>
+    {% if can_club.seances_change %}<a class="btn" href="{% url 'club:modifier_seance' seance.id %}">Modifier</a>{% endif %}
+    {% if not seance.annulee %}<a class="btn" href="{% url 'club:preparer_sondage_seance' seance.id %}">Préparer sondage</a>{% endif %}
+    {% if can_club.pointage and not seance.annulee and not seance.cloturee %}<a class="btn btn-primary" href="{% url 'club:pointer_seance' seance.id %}">Pointer</a>{% endif %}
+  </div>
+</section>
+
+<div class="card">
+  <div class="kpi-grid">
+    <div class="kpi"><span>Date</span><strong>{{ seance.date|date:"d/m/Y" }}</strong></div>
+    <div class="kpi"><span>Activité</span><strong>{{ seance.activite }}</strong></div>
+    <div class="kpi"><span>Adhérents éligibles au pointage</span><strong>{{ nb_eligibles }}</strong></div>
+    <div class="kpi"><span>Présences créées</span><strong>{{ nb_presences }}</strong></div>
+  </div>
+</div>
+
+<div class="card table-responsive">
+  <table>
+    <tbody>
+      <tr><th>Club</th><td>{{ seance.club }}</td></tr>
+      <tr><th>Saison sportive</th><td>{{ seance.saison }}</td></tr>
+      <tr><th>Horaire</th><td>{% if seance.heure_debut %}{{ seance.heure_debut|time:"H:i" }}{% else %}—{% endif %}{% if seance.heure_fin %} - {{ seance.heure_fin|time:"H:i" }}{% endif %}</td></tr>
+      <tr><th>Lieu de rendez-vous</th><td>{{ seance.lieu_rendez_vous_effectif }}</td></tr>
+      <tr><th>Lieu réel de séance / spot</th><td>{{ seance.lieu_seance_effectif }}</td></tr>
+      <tr><th>Précisions</th><td>{{ seance.precisions_lieu|linebreaksbr|default:"—" }}</td></tr>
+      <tr><th>Coachs</th><td>{% for coach in seance.coachs.all %}{{ coach }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</td></tr>
+      <tr><th>Statut</th><td>{% if seance.annulee %}Annulée — {{ seance.get_motif_annulation_display }}{% elif seance.cloturee %}Clôturée{% else %}Ouverte{% endif %}</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="card info-card">
+  <strong>Rappel métier</strong>
+  <p class="muted">
+    La liste de pointage ne contient que les personnes inscrites à l’activité avant ou le jour de la séance,
+    et non retirées avant cette date.
+  </p>
+</div>
+{% endblock %}

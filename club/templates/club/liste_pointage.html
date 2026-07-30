@@ -1,0 +1,26 @@
+{% extends "club/base.html" %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Pointage</h1>
+    <p class="muted">Parcours conseillé : gérer les lieux → déclarer la séance → vérifier la séance déclarée → pointer.</p>
+  </div>
+  <div class="actions">
+    {% if can_club.seances_change %}<a class="btn" href="{% url 'club:liste_lieux_seance' %}">1. Gérer les lieux</a>{% endif %}
+    {% if can_club.seances_change %}<a class="btn" href="{% url 'club:creer_seance' %}">2. Déclarer une séance</a>{% endif %}
+    <a class="btn" href="{% url 'club:liste_seances' %}">3. Séances déclarées</a>
+  </div>
+</section>
+
+<div class="card info-card">
+  <strong>Règle de pointage</strong>
+  <p class="muted">
+    Un adhérent apparaît au pointage uniquement si son inscription à l’activité est active à la date de la séance.
+    Exemple : inscription Nordic Tonic le 15/05/2026 → il n’apparaît pas pour une séance du 08/05/2026.
+  </p>
+</div>
+
+<div class="card">
+  {% include "club/_table_seances.html" with seances=seances pointage=True %}
+</div>
+{% endblock %}

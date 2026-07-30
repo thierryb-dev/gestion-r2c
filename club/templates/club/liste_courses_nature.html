@@ -1,0 +1,4 @@
+{% extends "club/base.html" %}{% block title %}Course nature{% endblock %}{% block content %}
+<section class="page-header"><div><h1>Courses nature</h1><p>Organisation des bénévoles, services, repas et tee-shirts.</p></div><a class="btn btn-primary" href="{% url 'club:creer_course_nature' %}">Créer une course</a></section>
+<div class="card table-responsive"><table><thead><tr><th>Date</th><th>Nom</th><th>Lieu</th><th>Bénévoles oui</th><th>Active</th><th></th></tr></thead><tbody>{% for c in courses %}<tr><td>{{ c.date|date:"d/m/Y" }}</td><td>{{ c.nom }}</td><td>{{ c.lieu }}</td><td>{{ c.nb_benevoles }}</td><td>{{ c.active|yesno:"Oui,Non" }}</td><td><a href="{% url 'club:detail_course_nature' c.id %}">Ouvrir</a></td></tr>{% empty %}<tr><td colspan="6">Aucune course nature.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

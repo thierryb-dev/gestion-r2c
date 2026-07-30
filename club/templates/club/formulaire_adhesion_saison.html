@@ -1,0 +1,30 @@
+{% extends "club/base.html" %}
+{% block title %}{{ titre }}{% endblock %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>{{ titre }}</h1>
+    <p>La date renseignée servira de date par défaut pour les inscriptions aux activités de cette saison.</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'club:liste_adhesions_saison' %}">Retour</a>
+    <a class="btn" href="{% url 'club:import_google_contacts' %}">Importer adhérents</a>
+  </div>
+</section>
+
+<div class="card">
+  <form method="get" class="grid">
+    <p><label>Recherche adhérent</label><input class="form-control" name="q" value="{{ recherche_adherent }}" placeholder="Nom, prénom, email ou téléphone"></p>
+    <p><button class="btn" type="submit">Rechercher</button></p>
+  </form>
+</div>
+
+<div class="card">
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="recherche_adherent" value="{{ recherche_adherent }}">
+    {{ form.as_p }}
+    <button class="btn btn-primary" type="submit">Enregistrer</button>
+  </form>
+</div>
+{% endblock %}
