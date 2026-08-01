@@ -1,12 +1,12 @@
 import csv
 import io
 import json
+import logging
 import zipfile
 from datetime import date, timedelta
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required
 from django.core import serializers
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Count, Q, Min, Value, IntegerField
 from django.db.models.functions import Coalesce
@@ -19,17 +19,51 @@ from .forms import (
     ActiviteForm, AdherentForm, AnnulationSeanceForm, ClubForm, ImportGoogleContactsUploadForm,
     AdhesionSaisonForm, AdhesionSaisonFilterForm, AdhesionGroupeSaisonChoixForm,
     InscriptionActiviteForm, InscriptionActiviteGlobalForm, InscriptionActiviteFilterForm, InscriptionGroupeActiviteChoixForm,
-    FonctionConseilAdministrationForm, MembreConseilAdministrationForm, EvenementClubForm, ReponseEvenementAdminForm, ReponseEvenementPublicForm,
-    CourseNatureForm, ServiceCourseNatureForm, BenevoleCourseNatureForm, BenevoleCourseNaturePublicForm,
+    FonctionConseilAdministrationForm, MembreConseilAdministrationForm, ConfigurationGouvernanceForm, SiegeConseilAdministrationForm, SortieMembreConseilForm, DecisionCooptationForm, EvenementClubForm, ReponseEvenementAdminForm, ReponseEvenementPublicForm,
+    ManifestationForm, ServiceManifestationForm, BenevoleManifestationForm, BenevoleManifestationPublicForm,
     SaisonSportiveForm, SeanceForm, SondageSeanceForm, LieuSeanceForm, ReponseSondageSeancePublicForm, StatistiquesFilterForm, extraire_contacts_google_csv,
 )
 from .models import (
     Activite, Adherent, Club, AdhesionSaison, InscriptionActivite, Presence, SaisonSportive, Seance, LieuSeance,
-    FonctionConseilAdministration, MembreConseilAdministration, EvenementClub, ReponseEvenement, AccompagnantEvenement,
-    CourseNature, ServiceCourseNature, BenevoleCourseNature, ReponseSondageSeance,
+    FonctionConseilAdministration, MembreConseilAdministration, ConfigurationGouvernance, SiegeConseilAdministration, EvenementClub, ReponseEvenement, AccompagnantEvenement,
+    Manifestation, ServiceManifestation, BenevoleManifestation, ReponseSondageSeance,
 )
 from .permissions import club_permission_required
 from .statistics import statistiques_collectives, statistiques_individuelles
+
+
+logger = logging.getLogger(__name__)
+
+MAX_BACKUP_ZIP_SIZE = 10 * 1024 * 1024
+MAX_BACKUP_UNCOMPRESSED_SIZE = 50 * 1024 * 1024
+MAX_BACKUP_FILES = 10
+MAX_BACKUP_OBJECTS = 100_000
+MAX_CONTACT_CSV_SIZE = 2 * 1024 * 1024
+
+CSV_FORMULA_PREFIXES = ("=", "+", "-", "@")
+
+
+def securiser_cellule_csv(valeur):
+    """Neutralise les cellules susceptibles d'être interprétées comme formules."""
+    if valeur is None:
+        return ""
+    texte = str(valeur)
+    if texte.lstrip(" \t\r\n").startswith(CSV_FORMULA_PREFIXES):
+        return "'" + texte
+    return texte
+
+
+def club_requis(request):
+    club = get_club_organisation(request)
+    if club is None:
+        raise PermissionDenied("Aucune association n'est liée à cette organisation.")
+    return club
+
+
+def exiger_superutilisateur(request):
+    if not request.user.is_authenticated or not request.user.is_superuser:
+        raise PermissionDenied("Cette opération est réservée aux superutilisateurs.")
+
 
 
 # =============================================================================
@@ -91,28 +125,64 @@ def lien_reponse_sondage(request, reponse):
 def get_club_actif():
     return Club.objects.filter(actif=True).order_by('nom').first()
 
+def get_club_organisation(request):
+    """
+    Retourne le Club lié à l'association active de l'utilisateur.
+    """
+    organization = getattr(request, 'organization', None)
 
-def get_saison_active():
-    return SaisonSportive.objects.filter(active=True, cloturee=False).select_related('club').first()
+    if organization is None:
+        return None
+
+    return getattr(organization, 'legacy_club', None)
+
+def get_saison_active(request):
+    club = get_club_organisation(request)
+
+    if club is None:
+        return None
+
+    return (
+        SaisonSportive.objects
+        .filter(
+            club=club,
+            active=True,
+            cloturee=False,
+        )
+        .select_related("club")
+        .first()
+    )
 
 
-def construire_parcours_utilisateur():
+def construire_parcours_utilisateur(request):
     """Construit une liste d'étapes opérationnelles pour guider le club.
 
     Le but est d'éviter les impasses dans le parcours : conseil avant adhérents,
     séance avant lieux, pointage avant inscriptions, etc.
     """
-    club = get_club_actif()
-    saison = get_saison_active()
-    has_club = Club.objects.exists()
-    has_saison = SaisonSportive.objects.exists()
-    has_activite = Activite.objects.filter(active=True).exists()
-    has_adherent = Adherent.objects.filter(statut__in=['actif', 'invite']).exists()
-    has_adhesion = AdhesionSaison.objects.filter(statut__in=['actif', 'invite']).exists()
-    has_inscription = InscriptionActivite.objects.filter(active=True).exists()
-    has_lieu_rdv = LieuSeance.objects.filter(actif=True, type_lieu__in=['rendez_vous', 'mixte']).exists()
-    has_lieu_spot = LieuSeance.objects.filter(actif=True, type_lieu__in=['seance', 'mixte']).exists()
-    has_seance = Seance.objects.exists()
+    club = get_club_organisation(request)
+    saison = get_saison_active(request)
+
+    if club is None:
+        has_club = False
+        has_saison = False
+        has_activite = False
+        has_adherent = False
+        has_adhesion = False
+        has_inscription = False
+        has_lieu_rdv = False
+        has_lieu_spot = False
+        has_seance = False
+    else:
+        has_club = True
+        has_saison = SaisonSportive.objects.filter(club=club).exists()
+        has_activite = Activite.objects.filter(club=club, active=True).exists()
+        has_adherent = Adherent.objects.filter(club=club, statut__in=['actif', 'invite']).exists()
+        has_adhesion = AdhesionSaison.objects.filter(saison__club=club, statut__in=['actif', 'invite']).exists()
+        has_inscription = InscriptionActivite.objects.filter(saison__club=club, active=True).exists()
+        has_lieu_rdv = LieuSeance.objects.filter(club=club, actif=True, type_lieu__in=['rendez_vous', 'mixte']).exists()
+        has_lieu_spot = LieuSeance.objects.filter(club=club, actif=True, type_lieu__in=['seance', 'mixte']).exists()
+        has_seance = Seance.objects.filter(club=club).exists()
 
     return [
         {
@@ -186,7 +256,6 @@ def redirect_seance_absente(request):
 
 
 APPLICATION_MODELS = [
-    Club,
     Activite,
     SaisonSportive,
     Adherent,
@@ -201,64 +270,140 @@ APPLICATION_MODELS = [
     EvenementClub,
     ReponseEvenement,
     AccompagnantEvenement,
-    CourseNature,
-    ServiceCourseNature,
-    BenevoleCourseNature,
+    Manifestation,
+    ServiceManifestation,
+    BenevoleManifestation,
 ]
 
 
-def supprimer_donnees_application():
-    """Supprime les données métier dans un ordre compatible avec les relations."""
-    AccompagnantEvenement.objects.all().delete()
-    ReponseEvenement.objects.all().delete()
-    BenevoleCourseNature.objects.all().delete()
-    ServiceCourseNature.objects.all().delete()
-    CourseNature.objects.all().delete()
-    ReponseSondageSeance.objects.all().delete()
-    Presence.objects.all().delete()
-    Seance.objects.all().delete()
-    LieuSeance.objects.all().delete()
-    InscriptionActivite.objects.all().delete()
-    AdhesionSaison.objects.all().delete()
-    MembreConseilAdministration.objects.all().delete()
-    FonctionConseilAdministration.objects.all().delete()
-    EvenementClub.objects.all().delete()
-    Adherent.objects.all().delete()
-    Activite.objects.all().delete()
-    SaisonSportive.objects.all().delete()
-    Club.objects.all().delete()
+def objets_application_club(club):
+    """Retourne les objets métier appartenant exclusivement au club indiqué.
+
+    L'organisation, le club, les utilisateurs et les memberships ne font pas
+    partie de cette sauvegarde métier. Ils constituent l'identité permanente
+    du tenant et ne doivent jamais être supprimés lors d'une remise à blanc.
+    """
+    return [
+        *Activite.objects.filter(club=club).order_by('pk'),
+        *SaisonSportive.objects.filter(club=club).order_by('pk'),
+        *Adherent.objects.filter(club=club).order_by('pk'),
+        *AdhesionSaison.objects.filter(saison__club=club).order_by('pk'),
+        *InscriptionActivite.objects.filter(saison__club=club).order_by('pk'),
+        *LieuSeance.objects.filter(club=club).order_by('pk'),
+        *Seance.objects.filter(club=club).order_by('pk'),
+        *Presence.objects.filter(seance__club=club).order_by('pk'),
+        *ReponseSondageSeance.objects.filter(seance__club=club).order_by('pk'),
+        *FonctionConseilAdministration.objects.filter(club=club).order_by('pk'),
+        *MembreConseilAdministration.objects.filter(saison__club=club).order_by('pk'),
+        *EvenementClub.objects.filter(club=club).order_by('pk'),
+        *ReponseEvenement.objects.filter(evenement__club=club).order_by('pk'),
+        *AccompagnantEvenement.objects.filter(reponse__evenement__club=club).order_by('pk'),
+        *Manifestation.objects.filter(club=club).order_by('pk'),
+        *ServiceManifestation.objects.filter(manifestation__club=club).order_by('pk'),
+        *BenevoleManifestation.objects.filter(manifestation__club=club).order_by('pk'),
+    ]
+
+
+@transaction.atomic
+def supprimer_donnees_application(club):
+    """Supprime uniquement les données métier du club actif.
+
+    Cette fonction conserve volontairement :
+    - l'Organization ;
+    - le Club lié ;
+    - les utilisateurs ;
+    - les OrganizationMembership.
+
+    Elle peut donc être utilisée sans casser l'espace SaaS de l'association et
+    sans toucher aux données des autres tenants.
+    """
+    suppressions = {}
+
+    def supprimer(cle, queryset):
+        nombre, _ = queryset.delete()
+        suppressions[cle] = nombre
+
+    supprimer(
+        'accompagnants_evenements',
+        AccompagnantEvenement.objects.filter(reponse__evenement__club=club),
+    )
+    supprimer(
+        'reponses_evenements',
+        ReponseEvenement.objects.filter(evenement__club=club),
+    )
+    supprimer(
+        'benevoles_manifestations',
+        BenevoleManifestation.objects.filter(manifestation__club=club),
+    )
+    supprimer(
+        'services_manifestations',
+        ServiceManifestation.objects.filter(manifestation__club=club),
+    )
+    supprimer('manifestations', Manifestation.objects.filter(club=club))
+    supprimer(
+        'reponses_sondages',
+        ReponseSondageSeance.objects.filter(seance__club=club),
+    )
+    supprimer('presences', Presence.objects.filter(seance__club=club))
+    supprimer('seances', Seance.objects.filter(club=club))
+    supprimer('lieux', LieuSeance.objects.filter(club=club))
+    supprimer(
+        'inscriptions',
+        InscriptionActivite.objects.filter(saison__club=club),
+    )
+    supprimer('adhesions', AdhesionSaison.objects.filter(saison__club=club))
+    supprimer(
+        'membres_conseil',
+        MembreConseilAdministration.objects.filter(saison__club=club),
+    )
+    supprimer(
+        'fonctions_conseil',
+        FonctionConseilAdministration.objects.filter(club=club),
+    )
+    supprimer('evenements', EvenementClub.objects.filter(club=club))
+    supprimer('adherents', Adherent.objects.filter(club=club))
+    supprimer('activites', Activite.objects.filter(club=club))
+    supprimer('saisons', SaisonSportive.objects.filter(club=club))
+
+    logger.info(
+        'Remise à blanc métier terminée pour club_id=%s suppressions=%s',
+        club.pk,
+        suppressions,
+    )
+    return suppressions
 
 
 @club_permission_required('dashboard')
 def tableau_bord(request):
-    club = get_club_actif()
-    saison = get_saison_active()
-    etapes = construire_parcours_utilisateur()
+    club = get_club_organisation(request)
+    saison = get_saison_active(request)
+    etapes = construire_parcours_utilisateur(request)
     return render(request, 'club/tableau_bord.html', {
         'club': club,
         'saison': saison,
         'etapes_parcours': etapes,
         'progression_parcours': progression_parcours(etapes),
-        'nb_adherents': Adherent.objects.filter(statut='actif').count(),
+        'nb_adherents': Adherent.objects.filter(club=club, statut='actif').count() if club else 0,
         'nb_adherents_saison': saison.adhesions.filter(statut__in=['actif', 'invite']).values('adherent').distinct().count() if saison else 0,
-        'nb_inscriptions_actives': InscriptionActivite.objects.filter(active=True).count(),
-        'nb_lieux': LieuSeance.objects.filter(actif=True).count(),
-        'nb_seances_a_pointer': Seance.objects.filter(annulee=False, cloturee=False).count(),
-        'prochaines_seances': Seance.objects.select_related('activite','saison','club','lieu_rendez_vous_obj','lieu_seance_obj').filter(annulee=False).order_by('date')[:8],
+        'nb_inscriptions_actives': InscriptionActivite.objects.filter(saison__club=club, active=True).count() if club else 0,
+        'nb_lieux': LieuSeance.objects.filter(club=club, actif=True).count() if club else 0,
+        'nb_seances_a_pointer': Seance.objects.filter(club=club, annulee=False, cloturee=False).count() if club else 0,
+        'prochaines_seances': Seance.objects.select_related('activite','saison','club','lieu_rendez_vous_obj','lieu_seance_obj').filter(club=club, annulee=False).order_by('date')[:8] if club else Seance.objects.none(),
     })
 
 
 @club_permission_required('association_view')
 def fiche_association(request):
-    club = get_club_actif() or Club.objects.order_by('nom').first()
+    club = get_club_organisation(request)
     return render(request, 'club/fiche_association.html', {'club': club})
 
 
 @club_permission_required('association_change')
 def modifier_association(request):
-    club = get_club_actif() or Club.objects.order_by('nom').first()
-    if not club:
-        club = Club()
+    club = get_club_organisation(request)
+    if club is None:
+        messages.error(request, "Aucune association n'est liée à votre organisation.")
+        return redirect('club:tableau_bord')
     form = ClubForm(request.POST or None, instance=club)
     if request.method == 'POST' and form.is_valid():
         form.save(); messages.success(request, 'Association enregistrée.'); return redirect('club:fiche_association')
@@ -267,20 +412,25 @@ def modifier_association(request):
 
 @club_permission_required('activites_change')
 def liste_activites(request):
-    return render(request, 'club/liste_activites.html', {'activites': Activite.objects.order_by('nom')})
+    club = club_requis(request)
+    return render(request, 'club/liste_activites.html', {'activites': Activite.objects.filter(club=club).order_by('nom')})
 
 
 @club_permission_required('activites_change')
 def creer_activite(request):
     form = ActiviteForm(request.POST or None, initial={'active': True})
     if request.method == 'POST' and form.is_valid():
-        form.save(); messages.success(request, 'Activité créée.'); return redirect('club:liste_activites')
+        activite = form.save(commit=False)
+        activite.club = club_requis(request)
+        activite.save()
+        messages.success(request, 'Activité créée.')
+        return redirect('club:liste_activites')
     return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Créer une activité'})
 
 
 @club_permission_required('activites_change')
 def modifier_activite(request, activite_id):
-    activite = get_object_or_404(Activite, pk=activite_id)
+    activite = get_object_or_404(Activite, pk=activite_id, club=club_requis(request))
     form = ActiviteForm(request.POST or None, instance=activite)
     if request.method == 'POST' and form.is_valid():
         form.save(); messages.success(request, 'Activité modifiée.'); return redirect('club:liste_activites')
@@ -289,46 +439,106 @@ def modifier_activite(request, activite_id):
 
 @club_permission_required('saisons_change')
 def liste_saisons(request):
-    saisons = SaisonSportive.objects.select_related('club').annotate(nb_adherents=Count('adhesions__adherent', filter=Q(adhesions__statut__in=['actif', 'invite']), distinct=True)).order_by('club__nom','-date_debut')
+    club = club_requis(request)
+    saisons = SaisonSportive.objects.filter(club=club).select_related('club').annotate(nb_adherents=Count('adhesions__adherent', filter=Q(adhesions__statut__in=['actif', 'invite']), distinct=True)).order_by('club__nom','-date_debut')
     return render(request, 'club/liste_saisons.html', {'saisons': saisons})
 
 
 @club_permission_required('saisons_change')
 def creer_saison(request):
-    form = SaisonSportiveForm(request.POST or None, initial={'active': True, 'cloturee': False})
+    club = club_requis(request)
+
+    form = SaisonSportiveForm(
+        request.POST or None,
+        club=club,
+        initial={
+            'active': True,
+            'cloturee': False,
+        },
+    )
+
     if request.method == 'POST' and form.is_valid():
-        form.save(); messages.success(request, 'Saison créée.'); return redirect('club:liste_saisons')
-    return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Créer une saison sportive'})
+        form.save()
+        messages.success(request, 'Saison créée.')
+        return redirect('club:liste_saisons')
+
+    return render(
+        request,
+        'club/formulaire.html',
+        {
+            'form': form,
+            'titre': 'Créer une saison sportive',
+        },
+    )
 
 
 @club_permission_required('saisons_change')
 def modifier_saison(request, saison_id):
-    saison = get_object_or_404(SaisonSportive, pk=saison_id)
-    form = SaisonSportiveForm(request.POST or None, instance=saison)
+    club = club_requis(request)
+
+    saison = get_object_or_404(
+        SaisonSportive,
+        pk=saison_id,
+        club=club,
+    )
+
+    form = SaisonSportiveForm(
+        request.POST or None,
+        instance=saison,
+        club=club,
+    )
+
     if request.method == 'POST' and form.is_valid():
-        form.save(); messages.success(request, 'Saison modifiée.'); return redirect('club:liste_saisons')
-    return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Modifier une saison sportive'})
+        form.save()
+        messages.success(request, 'Saison modifiée.')
+        return redirect('club:liste_saisons')
+
+    return render(
+        request,
+        'club/formulaire.html',
+        {
+            'form': form,
+            'titre': 'Modifier une saison sportive',
+        },
+    )
 
 
 @club_permission_required('adherents_view')
 def liste_adherents(request):
     q = request.GET.get('q', '').strip()
-    qs = recherche_intelligente_adherents(Adherent.objects.select_related('club'), q)
-    return render(request, 'club/liste_adherents.html', {'adherents': qs, 'q': q})
+
+    if request.organization is None:
+        qs = Adherent.objects.none()
+    else:
+        qs = recherche_intelligente_adherents(
+            Adherent.objects.select_related('club').filter(
+                club=request.organization.legacy_club
+            ),
+            q,
+        )
+
+    return render(
+        request,
+        'club/liste_adherents.html',
+        {'adherents': qs, 'q': q},
+    )
 
 
 @club_permission_required('adherents_change')
 def creer_adherent(request):
-    form = AdherentForm(request.POST or None)
+    club = club_requis(request)
+    form = AdherentForm(request.POST or None, club=club)
     if request.method == 'POST' and form.is_valid():
-        adherent = form.save(); messages.success(request, 'Adhérent créé.'); return redirect('club:fiche_adherent', adherent.id)
+        adherent = form.save()
+        messages.success(request, 'Adhérent créé.')
+        return redirect('club:fiche_adherent', adherent.id)
     return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Créer un adhérent'})
 
 
 @club_permission_required('adherents_view')
 def fiche_adherent(request, adherent_id):
-    adherent = get_object_or_404(Adherent.objects.select_related('club'), pk=adherent_id)
-    saison = get_saison_active()
+    adherent = get_object_or_404(Adherent.objects.select_related('club'), pk=adherent_id, club=club_requis(request))
+    saison = get_saison_active(request)
     return render(request, 'club/fiche_adherent.html', {
         'adherent': adherent,
         'saison': saison,
@@ -336,13 +546,15 @@ def fiche_adherent(request, adherent_id):
         'adhesions': adherent.adhesions_saison.select_related('saison').order_by('-saison__date_debut'),
         'inscriptions': adherent.inscriptions_activites.select_related('activite','saison').order_by('-saison__date_debut','activite__nom'),
         'presences': adherent.presences.select_related('seance','seance__activite').order_by('-seance__date')[:20],
+        'peut_etre_supprime': adherent.peut_etre_supprime,
     })
 
 
 @club_permission_required('adherents_change')
 def modifier_adherent(request, adherent_id):
-    adherent = get_object_or_404(Adherent, pk=adherent_id)
-    form = AdherentForm(request.POST or None, instance=adherent)
+    club = club_requis(request)
+    adherent = get_object_or_404(Adherent, pk=adherent_id, club=club)
+    form = AdherentForm(request.POST or None, instance=adherent, club=club)
     if request.method == 'POST' and form.is_valid():
         form.save(); messages.success(request, 'Adhérent modifié.'); return redirect('club:fiche_adherent', adherent.id)
     return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Modifier un adhérent'})
@@ -350,19 +562,24 @@ def modifier_adherent(request, adherent_id):
 
 @club_permission_required('adherents_delete')
 def supprimer_adherent(request, adherent_id):
-    adherent = get_object_or_404(Adherent, pk=adherent_id)
+    adherent = get_object_or_404(Adherent, pk=adherent_id, club=club_requis(request))
     if request.method == 'POST':
         try:
             adherent.delete(); messages.success(request, 'Adhérent supprimé.'); return redirect('club:liste_adherents')
-        except ValidationError as exc:
-            messages.error(request, exc.message if hasattr(exc, 'message') else exc.messages[0])
+        except ValidationError:
+            adherent.statut = 'archive'
+            adherent.save(update_fields=['statut'])
+            messages.warning(
+                request,
+                "Cette personne possède un historique de pointage : elle a été archivée au lieu d’être supprimée.",
+            )
             return redirect('club:fiche_adherent', adherent.id)
     return render(request, 'club/confirmation.html', {'titre': 'Supprimer l’adhérent', 'message': f'Supprimer {adherent} ?', 'retour': reverse('club:fiche_adherent', args=[adherent.id])})
 
 
 @club_permission_required('adherents_change')
 def ajouter_activite_adherent(request, adherent_id):
-    adherent = get_object_or_404(Adherent, pk=adherent_id)
+    adherent = get_object_or_404(Adherent, pk=adherent_id, club=club_requis(request))
     form = InscriptionActiviteForm(request.POST or None, adherent=adherent)
     if request.method == 'POST' and form.is_valid():
         form.save(); messages.success(request, 'Activité ajoutée à l’adhérent.'); return redirect('club:fiche_adherent', adherent.id)
@@ -374,7 +591,7 @@ def ajouter_activite_adherent(request, adherent_id):
 def liste_lieux_seance(request):
     recherche = (request.GET.get('q') or '').strip()
     type_lieu = (request.GET.get('type_lieu') or '').strip()
-    qs = LieuSeance.objects.all().order_by('nom', 'commune')
+    qs = LieuSeance.objects.filter(club=club_requis(request)).order_by('nom', 'commune')
     if type_lieu:
         qs = qs.filter(type_lieu=type_lieu)
     if recherche:
@@ -397,7 +614,9 @@ def liste_lieux_seance(request):
 def creer_lieu_seance(request):
     form = LieuSeanceForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
-        form.save()
+        lieu = form.save(commit=False)
+        lieu.club = club_requis(request)
+        lieu.save()
         messages.success(request, 'Lieu enregistré. Il est maintenant disponible dans les formulaires de séance.')
         return redirect('club:liste_lieux_seance')
     return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Créer un lieu'})
@@ -405,7 +624,7 @@ def creer_lieu_seance(request):
 
 @club_permission_required('seances_change')
 def modifier_lieu_seance(request, lieu_id):
-    lieu = get_object_or_404(LieuSeance, pk=lieu_id)
+    lieu = get_object_or_404(LieuSeance, pk=lieu_id, club=club_requis(request))
     form = LieuSeanceForm(request.POST or None, instance=lieu)
     if request.method == 'POST' and form.is_valid():
         form.save()
@@ -416,7 +635,7 @@ def modifier_lieu_seance(request, lieu_id):
 
 @club_permission_required('seances_change')
 def supprimer_lieu_seance(request, lieu_id):
-    lieu = get_object_or_404(LieuSeance, pk=lieu_id)
+    lieu = get_object_or_404(LieuSeance, pk=lieu_id, club=club_requis(request))
     utilise = lieu.seances_rendez_vous.exists() or lieu.seances_spot.exists()
     if request.method == 'POST':
         if utilise:
@@ -435,7 +654,8 @@ def supprimer_lieu_seance(request, lieu_id):
 
 @club_permission_required('seances_view')
 def liste_seances(request):
-    qs = Seance.objects.select_related(
+    club = club_requis(request)
+    qs = Seance.objects.filter(club=club).select_related(
         'club','saison','activite','lieu_rendez_vous_obj','lieu_seance_obj'
     ).prefetch_related('coachs').order_by('-date', '-heure_debut')
     q = (request.GET.get('q') or '').strip()
@@ -466,8 +686,8 @@ def liste_seances(request):
     return render(request, 'club/liste_seances.html', {
         'seances': qs.distinct(),
         'q': q,
-        'saisons': SaisonSportive.objects.order_by('-date_debut'),
-        'activites': Activite.objects.filter(active=True).order_by('nom'),
+        'saisons': SaisonSportive.objects.filter(club=club).order_by('-date_debut'),
+        'activites': Activite.objects.filter(club=club, active=True).order_by('nom'),
         'saison_id': str(saison_id),
         'activite_id': str(activite_id),
         'statut': statut,
@@ -476,14 +696,14 @@ def liste_seances(request):
 
 
 
-def preconditions_declaration_seance():
+def preconditions_declaration_seance(club):
     """Vérifie que les éléments obligatoires existent avant de déclarer une séance."""
     return {
-        'clubs': Club.objects.exists(),
-        'saisons': SaisonSportive.objects.exists(),
-        'activites': Activite.objects.filter(active=True).exists(),
-        'lieux_rdv': LieuSeance.objects.filter(actif=True, type_lieu__in=['rendez_vous', 'mixte']).exists(),
-        'lieux_spots': LieuSeance.objects.filter(actif=True, type_lieu__in=['seance', 'mixte']).exists(),
+        'clubs': True,
+        'saisons': SaisonSportive.objects.filter(club=club).exists(),
+        'activites': Activite.objects.filter(club=club, active=True).exists(),
+        'lieux_rdv': LieuSeance.objects.filter(club=club, actif=True, type_lieu__in=['rendez_vous', 'mixte']).exists(),
+        'lieux_spots': LieuSeance.objects.filter(club=club, actif=True, type_lieu__in=['seance', 'mixte']).exists(),
     }
 
 def declaration_seance_possible(preconditions):
@@ -491,7 +711,8 @@ def declaration_seance_possible(preconditions):
 
 @club_permission_required('seances_change')
 def creer_seance(request):
-    preconditions = preconditions_declaration_seance()
+    club = club_requis(request)
+    preconditions = preconditions_declaration_seance(club)
     if not declaration_seance_possible(preconditions):
         return render(request, 'club/preconditions_seance.html', {
             'titre': 'Avant de déclarer une séance',
@@ -503,6 +724,7 @@ def creer_seance(request):
         if form.is_valid():
             with transaction.atomic():
                 seance = form.save(commit=False)
+                seance.club = club
                 seance.save()
                 form.save_m2m()
             messages.success(request, 'Séance déclarée. Vous pouvez maintenant la visualiser, la modifier, préparer le sondage ou la pointer.')
@@ -520,7 +742,7 @@ def detail_seance(request, seance_id):
     seance = (
         Seance.objects.select_related(
             'club', 'saison', 'activite', 'lieu_rendez_vous_obj', 'lieu_seance_obj'
-        ).prefetch_related('coachs').filter(pk=seance_id).first()
+        ).prefetch_related('coachs').filter(pk=seance_id, club=club_requis(request)).first()
     )
     if not seance:
         return redirect_seance_absente(request)
@@ -535,7 +757,7 @@ def detail_seance(request, seance_id):
 
 @club_permission_required('seances_change')
 def modifier_seance(request, seance_id):
-    seance = Seance.objects.prefetch_related('coachs').filter(pk=seance_id).first()
+    seance = Seance.objects.prefetch_related('coachs').filter(pk=seance_id, club=club_requis(request)).first()
     if not seance:
         return redirect_seance_absente(request)
     form = SeanceForm(request.POST or None, instance=seance)
@@ -554,7 +776,7 @@ def modifier_seance(request, seance_id):
 
 @club_permission_required('seances_change')
 def supprimer_seance(request, seance_id):
-    seance = get_object_or_404(Seance.objects.select_related('activite','saison'), pk=seance_id)
+    seance = get_object_or_404(Seance.objects.select_related('activite','saison'), pk=seance_id, club=club_requis(request))
     nb_presences = seance.presences.count()
     if request.method == 'POST':
         if nb_presences:
@@ -575,7 +797,7 @@ def supprimer_seance(request, seance_id):
 
 @club_permission_required('seances_cancel')
 def annuler_seance(request, seance_id):
-    seance = get_object_or_404(Seance, pk=seance_id)
+    seance = get_object_or_404(Seance, pk=seance_id, club=club_requis(request))
     form = AnnulationSeanceForm(request.POST or None, instance=seance)
     if request.method == 'POST' and form.is_valid():
         obj = form.save(commit=False); obj.annulee = True; obj.save(); messages.success(request, 'Séance annulée.'); return redirect('club:liste_seances')
@@ -584,7 +806,7 @@ def annuler_seance(request, seance_id):
 
 @club_permission_required('seances_close')
 def cloturer_seance(request, seance_id):
-    seance = get_object_or_404(Seance, pk=seance_id)
+    seance = get_object_or_404(Seance, pk=seance_id, club=club_requis(request))
     if request.method == 'POST':
         seance.cloturee = True; seance.save(); messages.success(request, 'Séance clôturée.'); return redirect('club:liste_pointage')
     return render(request, 'club/confirmation.html', {'titre': 'Clôturer la séance', 'message': f'Clôturer {seance} ?', 'retour': reverse('club:liste_pointage')})
@@ -627,7 +849,7 @@ def liste_sondages(request):
         Seance.objects
         .select_related('club','saison','activite')
         .prefetch_related('coachs')
-        .filter(annulee=False)
+        .filter(club=club_requis(request), annulee=False)
         .order_by('-date', '-heure_debut')
     )
     return render(request, 'club/liste_sondages.html', {'seances': qs})
@@ -638,6 +860,7 @@ def preparer_sondage_seance(request, seance_id):
     seance = get_object_or_404(
         Seance.objects.select_related('club','saison','activite').prefetch_related('coachs'),
         pk=seance_id,
+        club=club_requis(request),
     )
     form = SondageSeanceForm(request.POST or None, instance=seance)
     if request.method == 'POST' and form.is_valid():
@@ -678,7 +901,7 @@ def repondre_sondage_seance(request, token):
 
 @club_permission_required('pointage')
 def liste_pointage(request):
-    qs = Seance.objects.select_related('club','saison','activite').prefetch_related('coachs').filter(annulee=False).order_by('-date')
+    qs = Seance.objects.select_related('club','saison','activite').prefetch_related('coachs').filter(club=club_requis(request), annulee=False).order_by('-date')
     return render(request, 'club/liste_pointage.html', {'seances': qs})
 
 
@@ -687,7 +910,7 @@ def pointer_seance(request, seance_id):
     seance = (
         Seance.objects.select_related(
             'club', 'saison', 'activite', 'lieu_rendez_vous_obj', 'lieu_seance_obj'
-        ).filter(pk=seance_id).first()
+        ).filter(pk=seance_id, club=club_requis(request)).first()
     )
     if not seance:
         return redirect_seance_absente(request)
@@ -747,7 +970,7 @@ def statistiques(request):
     if form.is_valid():
         saison = form.cleaned_data.get('saison')
         data = statistiques_collectives(
-            club=saison.club if saison else get_club_actif(),
+            club=saison.club if saison else get_club_organisation(request),
             saison=saison,
             activite=form.cleaned_data.get('activite'),
             coach=form.cleaned_data.get('coach'),
@@ -760,11 +983,12 @@ def statistiques(request):
 
 @club_permission_required('relances_view')
 def relances(request):
-    club = get_club_actif()
+    club = get_club_organisation(request)
     seuil = club.seuil_absence_jours if club else 45
     limite = timezone.localdate() - timedelta(days=seuil)
     adherents = []
-    for a in recherche_intelligente_adherents(Adherent.objects.filter(statut='actif'), request.GET.get('q', '')):
+    base_adherents = Adherent.objects.filter(club=club, statut='actif') if club else Adherent.objects.none()
+    for a in recherche_intelligente_adherents(base_adherents, request.GET.get('q', '')):
         derniere = a.presences.filter(statut='present', seance__annulee=False).order_by('-seance__date').first()
         if not derniere or derniere.seance.date < limite:
             adherents.append({'adherent': a, 'derniere': derniere})
@@ -773,37 +997,106 @@ def relances(request):
 
 @club_permission_required('import_contacts')
 def import_google_contacts(request):
-    if request.method == 'POST' and request.POST.get('phase') == 'preview':
-        form = ImportGoogleContactsUploadForm(request.POST, request.FILES)
+    """Importe une sélection de contacts Google dans le tenant courant."""
+    current_club = club_requis(request)
+    phase = request.POST.get('phase') if request.method == 'POST' else None
+
+    if phase == 'preview':
+        form = ImportGoogleContactsUploadForm(
+            request.POST,
+            request.FILES,
+            club=current_club,
+        )
         if form.is_valid():
-            club = form.cleaned_data['club']
-            rows = extraire_contacts_google_csv(form.cleaned_data['fichier'], club)
-            request.session['import_contacts_rows'] = rows
-            request.session['import_contacts_club_id'] = club.id
-            request.session['import_contacts_statut'] = form.cleaned_data['statut']
-            return render(request, 'club/import_google_contacts_preview.html', {'rows': rows, 'club': club})
-    elif request.method == 'POST' and request.POST.get('phase') == 'confirm':
+            selected_club = form.cleaned_data['club']
+            if selected_club.pk != current_club.pk:
+                raise PermissionDenied('Association non autorisée.')
+
+            fichier = form.cleaned_data['fichier']
+            if fichier.size > MAX_CONTACT_CSV_SIZE:
+                messages.error(request, 'Le fichier CSV dépasse la limite de 2 Mo.')
+                return render(
+                    request,
+                    'club/import_google_contacts.html',
+                    {'form': form},
+                )
+
+            rows = extraire_contacts_google_csv(fichier, selected_club)
+            request.session.update({
+                'import_contacts_rows': rows,
+                'import_contacts_club_id': selected_club.pk,
+                'import_contacts_statut': form.cleaned_data['statut'],
+            })
+            return render(
+                request,
+                'club/import_google_contacts_preview.html',
+                {'rows': rows, 'club': selected_club},
+            )
+
+    elif phase == 'confirm':
         rows = request.session.get('import_contacts_rows', [])
         club_id = request.session.get('import_contacts_club_id')
         statut = request.session.get('import_contacts_statut', 'actif')
-        club = get_object_or_404(Club, pk=club_id)
-        selected = set(request.POST.getlist('contacts'))
+
+        if not club_id:
+            messages.error(
+                request,
+                "La session d'import a expiré. Veuillez recommencer l'import.",
+            )
+            return redirect('club:import_google_contacts')
+
+        selected_club = get_object_or_404(
+            Club,
+            pk=club_id,
+            organization=getattr(request, 'organization', None),
+        )
+        selected_indexes = set(request.POST.getlist('contacts'))
         crees = ignores = doublons = 0
+
         with transaction.atomic():
             for row in rows:
-                if str(row['index']) not in selected:
-                    ignores += 1; continue
-                if not row['valide']:
-                    ignores += 1; continue
-                if row['email'] and Adherent.objects.filter(club=club, email__iexact=row['email']).exists():
-                    doublons += 1; continue
-                Adherent.objects.create(club=club, prenom=row['prenom'] or 'Contact', nom=row['nom'] or 'Sans nom', email=row['email'], telephone=row['telephone'], statut=statut)
+                if str(row['index']) not in selected_indexes or not row['valide']:
+                    ignores += 1
+                    continue
+
+                email = row['email']
+                if email and Adherent.objects.filter(
+                    club=selected_club,
+                    email__iexact=email,
+                ).exists():
+                    doublons += 1
+                    continue
+
+                Adherent.objects.create(
+                    club=selected_club,
+                    prenom=row['prenom'] or 'Contact',
+                    nom=row['nom'] or 'Sans nom',
+                    email=email,
+                    telephone=row['telephone'],
+                    statut=statut,
+                )
                 crees += 1
-        request.session.pop('import_contacts_rows', None)
-        messages.success(request, f'Import terminé : {crees} créé(s), {doublons} doublon(s), {ignores} ignoré(s).')
+
+        for session_key in (
+            'import_contacts_rows',
+            'import_contacts_club_id',
+            'import_contacts_statut',
+        ):
+            request.session.pop(session_key, None)
+
+        messages.success(
+            request,
+            f'Import terminé : {crees} créé(s), {doublons} doublon(s), '
+            f'{ignores} ignoré(s).',
+        )
         return redirect('club:liste_adherents')
+
     else:
-        form = ImportGoogleContactsUploadForm()
+        form = ImportGoogleContactsUploadForm(
+            club=current_club,
+            initial={'club': current_club},
+        )
+
     return render(request, 'club/import_google_contacts.html', {'form': form})
 
 
@@ -812,8 +1105,8 @@ def export_adherents_csv(request):
     response = HttpResponse(content_type='text/csv; charset=utf-8')
     response['Content-Disposition'] = 'attachment; filename="adherents.csv"'
     writer = csv.writer(response); writer.writerow(['nom','prenom','email','telephone','statut'])
-    for a in Adherent.objects.order_by('nom','prenom'):
-        writer.writerow([a.nom,a.prenom,a.email,a.telephone,a.statut])
+    for a in Adherent.objects.filter(club=club_requis(request)).order_by('nom', 'prenom'):
+        writer.writerow([securiser_cellule_csv(v) for v in (a.nom, a.prenom, a.email, a.telephone, a.statut)])
     return response
 
 
@@ -822,77 +1115,223 @@ def export_presences_csv(request):
     response = HttpResponse(content_type='text/csv; charset=utf-8')
     response['Content-Disposition'] = 'attachment; filename="presences.csv"'
     writer = csv.writer(response); writer.writerow(['date','activite','adherent','statut'])
-    for p in Presence.objects.select_related('seance','seance__activite','adherent').order_by('-seance__date'):
-        writer.writerow([p.seance.date,p.seance.activite.nom,str(p.adherent),p.statut])
+    for p in Presence.objects.filter(seance__club=club_requis(request)).select_related('seance', 'seance__activite', 'adherent').order_by('-seance__date'):
+        writer.writerow([securiser_cellule_csv(v) for v in (p.seance.date, p.seance.activite.nom, str(p.adherent), p.statut)])
     return response
 
 
 @club_permission_required('export_data')
 def export_total_application(request):
-    """Exporte toutes les données métier dans un ZIP réimportable.
-
-    Les utilisateurs Django et mots de passe ne sont pas inclus volontairement.
-    """
-    objets = []
-    for model in APPLICATION_MODELS:
-        objets.extend(list(model.objects.all().order_by('pk')))
+    """Exporte les données métier du club actif dans un ZIP réimportable."""
+    exiger_superutilisateur(request)
+    club = club_requis(request)
+    objets = objets_application_club(club)
 
     payload = serializers.serialize('json', objets, indent=2)
     manifest = {
-        'application': 'Running Club Croisicais',
-        'version_export': '8.7',
+        'application': 'Plateforme de gestion associative',
+        'version_export': '10.0',
         'date_export': timezone.now().isoformat(),
-        'contenu': 'donnees_metier_sans_utilisateurs_django',
-        'modeles': [f'{m._meta.app_label}.{m.__name__}' for m in APPLICATION_MODELS],
+        'contenu': 'donnees_metier_du_club_sans_identite_saas',
+        'club_id': club.pk,
+        'club_nom': club.nom,
+        'organization_id': club.organization_id,
+        'nombre_objets': len(objets),
+        'modeles': [
+            f'{model._meta.app_label}.{model.__name__}'
+            for model in APPLICATION_MODELS
+        ],
     }
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr('manifest.json', json.dumps(manifest, ensure_ascii=False, indent=2))
+        archive.writestr(
+            'manifest.json',
+            json.dumps(manifest, ensure_ascii=False, indent=2),
+        )
         archive.writestr('donnees_application.json', payload)
     buffer.seek(0)
 
     response = HttpResponse(buffer.getvalue(), content_type='application/zip')
-    filename = f"sauvegarde-running-club-{timezone.now().strftime('%Y%m%d-%H%M%S')}.zip"
+    nom_fichier = ''.join(
+        caractere if caractere.isalnum() else '-'
+        for caractere in club.nom.lower()
+    ).strip('-') or f'club-{club.pk}'
+    filename = (
+        f'sauvegarde-{nom_fichier}-'
+        f'{timezone.now().strftime("%Y%m%d-%H%M%S")}.zip'
+    )
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     return response
 
 
 @club_permission_required('reset_app')
 def importer_total_application(request):
-    """Réimporte une sauvegarde totale après confirmation explicite."""
+    """Réimporte une sauvegarde métier du club actif après validation stricte."""
+    exiger_superutilisateur(request)
+    club = club_requis(request)
     rapport = None
+
     if request.method == 'POST':
         fichier = request.FILES.get('fichier')
         confirmation = request.POST.get('confirmation', '').strip()
+
         if confirmation != 'IMPORTER':
-            messages.error(request, 'Confirmation incorrecte. Saisissez exactement IMPORTER.')
+            messages.error(
+                request,
+                'Confirmation incorrecte. Saisissez exactement IMPORTER.',
+            )
         elif not fichier:
             messages.error(request, 'Sélectionnez un fichier ZIP de sauvegarde.')
+        elif fichier.size > MAX_BACKUP_ZIP_SIZE:
+            messages.error(request, 'La sauvegarde ZIP dépasse la limite de 10 Mo.')
         else:
             try:
-                contenu = fichier.read()
+                contenu = fichier.read(MAX_BACKUP_ZIP_SIZE + 1)
+                if len(contenu) > MAX_BACKUP_ZIP_SIZE:
+                    raise ValidationError(
+                        'La sauvegarde ZIP dépasse la taille autorisée.'
+                    )
+
                 with zipfile.ZipFile(io.BytesIO(contenu), 'r') as archive:
-                    data = archive.read('donnees_application.json').decode('utf-8')
-                objets = list(serializers.deserialize('json', data))
+                    membres = archive.infolist()
+                    if len(membres) > MAX_BACKUP_FILES:
+                        raise ValidationError(
+                            'La sauvegarde contient trop de fichiers.'
+                        )
+                    if any(info.flag_bits & 0x1 for info in membres):
+                        raise ValidationError(
+                            'Les archives chiffrées ne sont pas acceptées.'
+                        )
+                    if sum(info.file_size for info in membres) > MAX_BACKUP_UNCOMPRESSED_SIZE:
+                        raise ValidationError(
+                            'La sauvegarde décompressée dépasse 50 Mo.'
+                        )
+
+                    noms = {info.filename for info in membres}
+                    fichiers_requis = {
+                        'manifest.json',
+                        'donnees_application.json',
+                    }
+                    if not fichiers_requis.issubset(noms):
+                        raise ValidationError(
+                            'La sauvegarde est incomplète : manifest.json ou '
+                            'donnees_application.json est absent.'
+                        )
+
+                    manifest = json.loads(
+                        archive.read('manifest.json').decode('utf-8')
+                    )
+                    data = archive.read(
+                        'donnees_application.json'
+                    ).decode('utf-8')
+
+                if manifest.get('club_id') != club.pk:
+                    raise ValidationError(
+                        'Cette sauvegarde appartient à une autre association.'
+                    )
+                if manifest.get('organization_id') != club.organization_id:
+                    raise ValidationError(
+                        'Cette sauvegarde appartient à une autre organisation.'
+                    )
+
+                modeles_autorises = {
+                    model._meta.label_lower
+                    for model in APPLICATION_MODELS
+                }
+                objets = []
+                for objet_deserialise in serializers.deserialize('json', data):
+                    nom_modele = objet_deserialise.object._meta.label_lower
+                    if nom_modele not in modeles_autorises:
+                        raise ValidationError(
+                            f'Modèle interdit dans la sauvegarde : {nom_modele}'
+                        )
+                    objets.append(objet_deserialise)
+                    if len(objets) > MAX_BACKUP_OBJECTS:
+                        raise ValidationError(
+                            'La sauvegarde contient trop d’objets.'
+                        )
+
+                nombre_annonce = manifest.get('nombre_objets')
+                if nombre_annonce is not None and nombre_annonce != len(objets):
+                    raise ValidationError(
+                        'Le nombre d’objets ne correspond pas au manifeste.'
+                    )
+
                 with transaction.atomic():
-                    supprimer_donnees_application()
-                    for obj in objets:
-                        obj.save()
+                    supprimer_donnees_application(club)
+                    for objet_deserialise in objets:
+                        objet_deserialise.save()
+
                 rapport = f'{len(objets)} objet(s) réimporté(s).'
-                messages.success(request, f'Import total terminé : {rapport}')
+                messages.success(
+                    request,
+                    f'Import du club terminé : {rapport}',
+                )
                 return redirect('club:tableau_bord')
-            except Exception as exc:
-                messages.error(request, f'Import impossible : {exc}')
-    return render(request, 'club/import_total_application.html', {'rapport': rapport})
+
+            except (
+                ValidationError,
+                zipfile.BadZipFile,
+                UnicodeDecodeError,
+                json.JSONDecodeError,
+                KeyError,
+            ) as exc:
+                message = (
+                    exc.messages[0]
+                    if isinstance(exc, ValidationError)
+                    else 'Le fichier fourni n’est pas une sauvegarde valide.'
+                )
+                messages.error(request, message)
+            except Exception:
+                logger.exception(
+                    'Échec inattendu de l’import pour club_id=%s '
+                    'utilisateur=%s fichier=%s',
+                    club.pk,
+                    getattr(request.user, 'pk', None),
+                    getattr(fichier, 'name', ''),
+                )
+                messages.error(
+                    request,
+                    "L'import a échoué. La transaction a été annulée et les "
+                    "données existantes ont été conservées.",
+                )
+
+    return render(
+        request,
+        'club/import_total_application.html',
+        {'rapport': rapport, 'club': club},
+    )
 
 
 @club_permission_required('reset_app')
 def remise_a_blanc(request):
-    if request.method == 'POST' and request.POST.get('confirmation') == 'REMETTRE A BLANC':
-        supprimer_donnees_application()
-        messages.success(request, 'Application remise à blanc.'); return redirect('club:tableau_bord')
-    return render(request, 'club/remise_a_blanc.html')
+    """Efface les données métier du seul club actif sans supprimer son espace."""
+    exiger_superutilisateur(request)
+    club = club_requis(request)
+
+    if request.method == 'POST':
+        confirmation = request.POST.get('confirmation', '').strip()
+        if confirmation == 'REMETTRE A BLANC':
+            suppressions = supprimer_donnees_application(club)
+            total = sum(suppressions.values())
+            messages.success(
+                request,
+                f'Données métier de {club.nom} remises à blanc '
+                f'({total} suppression(s)). Le club et les accès sont conservés.',
+            )
+            return redirect('club:tableau_bord')
+
+        messages.error(
+            request,
+            'Confirmation incorrecte. Saisissez exactement REMETTRE A BLANC.',
+        )
+
+    return render(
+        request,
+        'club/remise_a_blanc.html',
+        {'club': club},
+    )
 
 # =============================================================================
 # V8.4 - Adhésions saisonnières et renouvellements
@@ -900,8 +1339,9 @@ def remise_a_blanc(request):
 
 @club_permission_required('inscriptions_view')
 def liste_adhesions_saison(request):
-    form = AdhesionSaisonFilterForm(request.GET or None)
-    qs = AdhesionSaison.objects.select_related('adherent', 'saison', 'adherent__club').order_by('-saison__date_debut', 'adherent__nom', 'adherent__prenom')
+    form = AdhesionSaisonFilterForm(request.GET or None, club=club_requis(request))
+    club = club_requis(request)
+    qs = AdhesionSaison.objects.filter(saison__club=club).select_related('adherent', 'saison', 'adherent__club').order_by('-saison__date_debut', 'adherent__nom', 'adherent__prenom')
     if form.is_valid():
         if form.cleaned_data.get('saison'):
             qs = qs.filter(saison=form.cleaned_data['saison'])
@@ -916,7 +1356,7 @@ def liste_adhesions_saison(request):
 @club_permission_required('inscriptions_change')
 def creer_adhesion_saison(request):
     recherche = request.POST.get('recherche_adherent') or request.GET.get('q', '')
-    form = AdhesionSaisonForm(request.POST or None, recherche_adherent=recherche)
+    form = AdhesionSaisonForm(request.POST or None, recherche_adherent=recherche, club=club_requis(request))
     if request.method == 'POST' and form.is_valid():
         adhesion = form.save()
         messages.success(request, 'Adhésion / réadhésion saisonnière créée.')
@@ -926,9 +1366,9 @@ def creer_adhesion_saison(request):
 
 @club_permission_required('inscriptions_change')
 def modifier_adhesion_saison(request, adhesion_id):
-    adhesion = get_object_or_404(AdhesionSaison, pk=adhesion_id)
+    adhesion = get_object_or_404(AdhesionSaison, pk=adhesion_id, saison__club=club_requis(request))
     recherche = request.POST.get('recherche_adherent') or request.GET.get('q', '')
-    form = AdhesionSaisonForm(request.POST or None, instance=adhesion, recherche_adherent=recherche)
+    form = AdhesionSaisonForm(request.POST or None, instance=adhesion, recherche_adherent=recherche, club=club_requis(request))
     if request.method == 'POST' and form.is_valid():
         adhesion = form.save()
         messages.success(request, 'Adhésion saisonnière modifiée. Les prochaines inscriptions d’activités utiliseront cette date par défaut.')
@@ -938,7 +1378,7 @@ def modifier_adhesion_saison(request, adhesion_id):
 
 @club_permission_required('inscriptions_change')
 def adhesion_groupe_saison(request):
-    form = AdhesionGroupeSaisonChoixForm(request.POST or request.GET or None)
+    form = AdhesionGroupeSaisonChoixForm(request.POST or request.GET or None, club=club_requis(request))
     saison = None
     adherents = Adherent.objects.none()
     lignes = []
@@ -947,6 +1387,8 @@ def adhesion_groupe_saison(request):
         saison = form.cleaned_data['saison']
         date_defaut = form.cleaned_data['date_adhesion_defaut']
         statut = form.cleaned_data['statut']
+        profil = form.cleaned_data['profil']
+        inclure_statistiques = form.cleaned_data['inclure_statistiques']
         adherents = recherche_intelligente_adherents(
             Adherent.objects.filter(club=saison.club, statut__in=['actif', 'invite']),
             request.GET.get('q', '') or request.POST.get('q', '')
@@ -976,10 +1418,17 @@ def adhesion_groupe_saison(request):
                         if adhesion:
                             adhesion.date_adhesion = date_value
                             adhesion.statut = statut
+                            adhesion.profil = profil
+                            adhesion.inclure_statistiques = inclure_statistiques
                             adhesion.save()
                             modifies += 1
                         else:
-                            AdhesionSaison.objects.create(adherent=adherent, saison=saison, date_adhesion=date_value, statut=statut)
+                            AdhesionSaison.objects.create(
+                                adherent=adherent, saison=saison,
+                                date_adhesion=date_value, statut=statut,
+                                profil=profil,
+                                inclure_statistiques=inclure_statistiques,
+                            )
                             crees += 1
                     else:
                         if adhesion and adhesion.statut in ('actif', 'invite'):
@@ -989,7 +1438,7 @@ def adhesion_groupe_saison(request):
             if dates_corrigees:
                 messages.warning(request, f'{dates_corrigees} date(s) ont été ramenées dans les bornes de la saison.')
             messages.success(request, f'Adhésions saisonnières enregistrées : {crees} créée(s), {modifies} modifiée(s), {desactives} non renouvelée(s).')
-            return redirect(f"{reverse('club:adhesion_groupe_saison')}?saison={saison.id}&date_adhesion_defaut={date_defaut.isoformat()}&statut={statut}")
+            return redirect(f"{reverse('club:adhesion_groupe_saison')}?saison={saison.id}&date_adhesion_defaut={date_defaut.isoformat()}&statut={statut}&profil={profil}")
         for adherent in adherents:
             adhesion = adhesions_existantes.get(adherent.id)
             lignes.append({
@@ -1013,8 +1462,9 @@ def _filtrer_inscriptions_activites_depuis_form(request):
     l'export restent strictement cohérents.
     """
     form = InscriptionActiviteFilterForm(request.GET or None)
+    club = club_requis(request)
     qs = (
-        InscriptionActivite.objects
+        InscriptionActivite.objects.filter(saison__club=club)
         .select_related('adherent', 'activite', 'saison', 'adherent__club')
         .order_by('activite__nom', 'adherent__nom', 'adherent__prenom', 'adherent__email')
     )
@@ -1128,20 +1578,20 @@ def export_inscriptions_par_activite_csv(request):
     for inscription in inscriptions:
         adhesion = adhesions.get((inscription.adherent_id, inscription.saison_id))
         adherent = inscription.adherent
-        writer.writerow([
+        writer.writerow([securiser_cellule_csv(v) for v in [
             inscription.saison.nom,
             inscription.activite.nom,
             adherent.nom,
             adherent.prenom,
             adherent.email,
             adherent.telephone,
-            adherent.date_premiere_adhesion or '',
+            adherent.premiere_adhesion_connue or '',
             adhesion.date_adhesion if adhesion else '',
             inscription.date_debut or '',
             inscription.date_fin or '',
             'Oui' if inscription.active else 'Non',
             adhesion.get_statut_display() if adhesion else 'Aucune adhésion saison trouvée',
-        ])
+        ]])
     return response
 
 
@@ -1155,7 +1605,7 @@ def creer_inscription(request):
 
 @club_permission_required('inscriptions_change')
 def modifier_inscription(request, inscription_id):
-    inscription = get_object_or_404(InscriptionActivite, pk=inscription_id)
+    inscription = get_object_or_404(InscriptionActivite, pk=inscription_id, saison__club=club_requis(request))
     form = InscriptionActiviteGlobalForm(request.POST or None, instance=inscription)
     if request.method == 'POST' and form.is_valid():
         form.save(); messages.success(request, 'Inscription modifiée.'); return redirect('club:liste_inscriptions')
@@ -1173,6 +1623,7 @@ def retirer_inscription(request, inscription_id):
     inscription = get_object_or_404(
         InscriptionActivite.objects.select_related('adherent', 'activite', 'saison'),
         pk=inscription_id,
+        saison__club=club_requis(request),
     )
     presences_count = inscription.nombre_presences_statistiques
 
@@ -1225,7 +1676,11 @@ def inscription_groupe_activite(request):
     - créer/réactiver/mettre à jour les inscriptions cochées ;
     - désactiver les inscriptions décochées pour cette activité et cette saison.
     """
-    form = InscriptionGroupeActiviteChoixForm(request.POST or request.GET or None)
+    current_club = club_requis(request)
+    form = InscriptionGroupeActiviteChoixForm(
+        request.POST or request.GET or None,
+        club=current_club,
+    )
     saison = None
     activite = None
     adherents = Adherent.objects.none()
@@ -1358,16 +1813,17 @@ def inscription_groupe_activite(request):
 
 @club_permission_required('inscriptions_view')
 def matrice_inscriptions(request):
-    saison = SaisonSportive.objects.filter(pk=request.GET.get('saison')).first() or get_saison_active()
-    activites = list(Activite.objects.filter(active=True).order_by('nom'))
-    adherents = list(recherche_intelligente_adherents(Adherent.objects.filter(statut__in=['actif', 'invite']), request.GET.get('q', '')))
+    club = club_requis(request)
+    saison = SaisonSportive.objects.filter(pk=request.GET.get('saison'), club=club).first() or get_saison_active(request)
+    activites = list(Activite.objects.filter(club=club, active=True).order_by('nom'))
+    adherents = list(recherche_intelligente_adherents(Adherent.objects.filter(club=club, statut__in=['actif', 'invite']), request.GET.get('q', '')))
     inscriptions = set()
     if saison:
         inscriptions = set(InscriptionActivite.objects.filter(saison=saison, active=True).values_list('adherent_id', 'activite_id'))
     lignes = []
     for adherent in adherents:
         lignes.append({'adherent': adherent, 'cases': [{'activite': activite, 'inscrit': (adherent.id, activite.id) in inscriptions} for activite in activites]})
-    return render(request, 'club/matrice_inscriptions.html', {'saison': saison, 'saisons': SaisonSportive.objects.order_by('-date_debut'), 'activites': activites, 'lignes': lignes})
+    return render(request, 'club/matrice_inscriptions.html', {'saison': saison, 'saisons': SaisonSportive.objects.filter(club=club).order_by('-date_debut'), 'activites': activites, 'lignes': lignes})
 
 
 # =============================================================================
@@ -1376,180 +1832,194 @@ def matrice_inscriptions(request):
 
 @club_permission_required('conseil_view')
 def liste_conseil(request):
-    saison = SaisonSportive.objects.filter(pk=request.GET.get('saison')).first() or get_saison_active()
+    club = club_requis(request)
+    configuration, _ = ConfigurationGouvernance.objects.get_or_create(club=club)
+    saison = SaisonSportive.objects.filter(pk=request.GET.get('saison'), club=club).first() or get_saison_active(request)
     recherche = (request.GET.get('q') or '').strip()
+    historique = request.GET.get('historique') == '1'
     membres = (
-        MembreConseilAdministration.objects
-        .select_related('adherent', 'saison')
+        MembreConseilAdministration.objects.filter(saison__club=club)
+        .select_related('adherent', 'saison', 'siege', 'remplace_mandat__adherent')
         .prefetch_related('fonctions')
         .annotate(ordre_fonction=Coalesce(Min('fonctions__ordre_affichage'), Value(999), output_field=IntegerField()))
-        .order_by('ordre_fonction', 'adherent__nom', 'adherent__prenom', 'adherent__email')
+        .order_by('ordre_fonction', 'adherent__nom', 'adherent__prenom')
     )
-    if saison:
+    if saison and not historique:
         membres = membres.filter(saison=saison)
     membres = recherche_intelligente_conseil(membres, recherche)
-    fonctions = FonctionConseilAdministration.objects.order_by('ordre_affichage', 'nom')
-    adherents_qs = Adherent.objects.filter(statut__in=['actif', 'invite']).order_by('nom', 'prenom', 'email')
-    if saison:
-        adherents_qs = adherents_qs.filter(club=saison.club)
+    sieges = SiegeConseilAdministration.objects.filter(club=club, actif=True).prefetch_related('occupations') if configuration.gestion_sieges else SiegeConseilAdministration.objects.none()
     return render(request, 'club/liste_conseil.html', {
+        'configuration': configuration,
         'membres': membres,
         'saison': saison,
-        'saisons': SaisonSportive.objects.order_by('-date_debut'),
-        'fonctions': fonctions,
+        'saisons': SaisonSportive.objects.filter(club=club).order_by('-date_debut'),
         'recherche': recherche,
-        'adherents_disponibles_count': adherents_qs.count(),
-        'fonctions_actives_count': FonctionConseilAdministration.objects.filter(active=True).count(),
-        'saisons_count': SaisonSportive.objects.count(),
-        'mandats_sortants_count': membres.filter(statut_mandat='sortant').count() if saison else 0,
-        'cooptations_a_valider_count': membres.filter(a_valider_ag=True).count() if saison else 0,
+        'historique': historique,
+        'sieges': sieges,
+        'sieges_vacants_count': sum(1 for siege in sieges if siege.est_vacant),
+        'adherents_disponibles_count': Adherent.objects.filter(club=club, statut__in=['actif', 'invite']).count(),
+        'fonctions_actives_count': FonctionConseilAdministration.objects.filter(club=club, active=True).count(),
+        'saisons_count': SaisonSportive.objects.filter(club=club).count(),
+        'mandats_sortants_count': membres.filter(statut_mandat='sortant').count(),
+        'cooptations_a_valider_count': membres.filter(statut_ratification='provisoire').count(),
     })
 
 
 @club_permission_required('conseil_change')
+def configurer_gouvernance(request):
+    club = club_requis(request)
+    configuration, _ = ConfigurationGouvernance.objects.get_or_create(club=club)
+    form = ConfigurationGouvernanceForm(request.POST or None, instance=configuration)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        messages.success(request, 'Paramètres de gouvernance enregistrés.')
+        return redirect('club:liste_conseil')
+    return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Paramètres de gouvernance'})
+
+
+@club_permission_required('conseil_change')
 def liste_fonctions_conseil(request):
-    fonctions = FonctionConseilAdministration.objects.order_by('ordre_affichage', 'nom')
+    club = club_requis(request)
+    fonctions = FonctionConseilAdministration.objects.filter(club=club).order_by('ordre_affichage', 'nom')
     return render(request, 'club/liste_fonctions_conseil.html', {'fonctions': fonctions})
 
 
 @club_permission_required('conseil_change')
 def creer_fonction_conseil(request):
-    form = FonctionConseilAdministrationForm(request.POST or None)
+    club = club_requis(request)
+    form = FonctionConseilAdministrationForm(request.POST or None, club=club)
     if request.method == 'POST' and form.is_valid():
-        form.save()
-        messages.success(request, 'Fonction créée avec succès.')
-        return redirect('club:liste_fonctions_conseil')
-    return render(request, 'club/formulaire.html', {'form': form, 'titre': "Créer une fonction du conseil"})
+        form.save(); messages.success(request, 'Fonction créée.'); return redirect('club:liste_fonctions_conseil')
+    return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Créer une fonction de gouvernance'})
 
 
 @club_permission_required('conseil_change')
 def modifier_fonction_conseil(request, fonction_id):
-    fonction = get_object_or_404(FonctionConseilAdministration, pk=fonction_id)
-    form = FonctionConseilAdministrationForm(request.POST or None, instance=fonction)
+    club = club_requis(request)
+    fonction = get_object_or_404(FonctionConseilAdministration, pk=fonction_id, club=club)
+    form = FonctionConseilAdministrationForm(request.POST or None, instance=fonction, club=club)
     if request.method == 'POST' and form.is_valid():
-        form.save()
-        messages.success(request, 'Fonction modifiée avec succès.')
-        return redirect('club:liste_fonctions_conseil')
-    return render(request, 'club/formulaire.html', {'form': form, 'titre': "Modifier une fonction du conseil"})
+        form.save(); messages.success(request, 'Fonction modifiée.'); return redirect('club:liste_fonctions_conseil')
+    return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Modifier une fonction de gouvernance'})
 
 
 @club_permission_required('conseil_change')
 def supprimer_fonction_conseil(request, fonction_id):
-    fonction = get_object_or_404(FonctionConseilAdministration, pk=fonction_id)
+    club = club_requis(request)
+    fonction = get_object_or_404(FonctionConseilAdministration, pk=fonction_id, club=club)
     if request.method == 'POST':
         if fonction.membres_conseil.exists():
-            fonction.active = False
-            fonction.save()
-            messages.warning(request, 'Fonction utilisée : elle a été désactivée plutôt que supprimée.')
+            fonction.active = False; fonction.save(); messages.warning(request, 'Fonction utilisée : elle a été désactivée.')
         else:
-            fonction.delete()
-            messages.success(request, 'Fonction supprimée.')
+            fonction.delete(); messages.success(request, 'Fonction supprimée.')
         return redirect('club:liste_fonctions_conseil')
     return render(request, 'club/confirmation.html', {'titre': 'Supprimer cette fonction ?', 'message': fonction.nom})
 
 
 @club_permission_required('conseil_change')
-def ajouter_membres_conseil_groupe(request):
-    """Ajout groupé au conseil depuis les adhérents avec une ou plusieurs fonctions."""
-    saison = SaisonSportive.objects.filter(pk=request.POST.get('saison') or request.GET.get('saison')).first() or get_saison_active()
-    fonctions_selectionnees = request.POST.getlist('fonctions') or request.GET.getlist('fonctions')
-    adherents = recherche_intelligente_adherents(Adherent.objects.filter(statut__in=['actif', 'invite']).select_related('club'), request.GET.get('q', ''))
-    if saison:
-        adherents = adherents.filter(club=saison.club)
-    fonctions = FonctionConseilAdministration.objects.filter(active=True).order_by('ordre_affichage', 'nom')
+def liste_sieges_conseil(request):
+    club = club_requis(request)
+    sieges = SiegeConseilAdministration.objects.filter(club=club).prefetch_related('occupations').order_by('reference')
+    return render(request, 'club/liste_sieges_conseil.html', {'sieges': sieges})
 
+
+@club_permission_required('conseil_change')
+def creer_siege_conseil(request):
+    club = club_requis(request)
+    form = SiegeConseilAdministrationForm(request.POST or None, club=club)
+    if request.method == 'POST' and form.is_valid():
+        form.save(); messages.success(request, 'Siège créé.'); return redirect('club:liste_sieges_conseil')
+    return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Créer un siège de gouvernance'})
+
+
+@club_permission_required('conseil_change')
+def modifier_siege_conseil(request, siege_id):
+    club = club_requis(request)
+    siege = get_object_or_404(SiegeConseilAdministration, pk=siege_id, club=club)
+    form = SiegeConseilAdministrationForm(request.POST or None, instance=siege, club=club)
+    if request.method == 'POST' and form.is_valid():
+        form.save(); messages.success(request, 'Siège modifié.'); return redirect('club:liste_sieges_conseil')
+    return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Modifier un siège de gouvernance'})
+
+
+@club_permission_required('conseil_change')
+def ajouter_membres_conseil_groupe(request):
+    club = club_requis(request)
+    saison = SaisonSportive.objects.filter(pk=request.POST.get('saison') or request.GET.get('saison'), club=club).first() or get_saison_active(request)
+    fonctions_selectionnees = request.POST.getlist('fonctions') or request.GET.getlist('fonctions')
+    adherents = recherche_intelligente_adherents(Adherent.objects.filter(club=club, statut__in=['actif', 'invite']), request.GET.get('q', ''))
+    fonctions = FonctionConseilAdministration.objects.filter(club=club, active=True).order_by('ordre_affichage', 'nom')
     if request.method == 'POST':
         selected_ids = request.POST.getlist('adherents')
         fonctions_qs = fonctions.filter(id__in=fonctions_selectionnees)
         if not saison or not fonctions_qs.exists():
             messages.error(request, 'Sélectionnez une saison et au moins une fonction.')
-            return redirect('club:ajouter_membres_conseil_groupe')
-        crees = reactives = ignores = 0
-        with transaction.atomic():
-            for adherent in adherents.filter(id__in=selected_ids):
-                obj, created = MembreConseilAdministration.objects.get_or_create(
-                    adherent=adherent,
-                    saison=saison,
-                    defaults={'date_debut': saison.date_debut, 'date_fin': saison.date_fin, 'actif': True, 'ordre_affichage': 100},
-                )
-                obj.actif = True
-                obj.save()
-                obj.fonctions.add(*fonctions_qs)
-                if created:
-                    crees += 1
-                else:
-                    reactives += 1
-            ignores = adherents.count() - len(selected_ids)
-        messages.success(request, f'Conseil mis à jour : {crees} ajouté(s), {reactives} mis à jour/réactivé(s), {ignores} non sélectionné(s).')
-        return redirect('club:liste_conseil')
-
+        else:
+            with transaction.atomic():
+                for adherent in adherents.filter(id__in=selected_ids):
+                    obj, _ = MembreConseilAdministration.objects.get_or_create(adherent=adherent, saison=saison, defaults={'date_debut': saison.date_debut, 'date_fin': saison.date_fin})
+                    obj.actif = True; obj.save(); obj.fonctions.set(fonctions_qs)
+            messages.success(request, 'Conseil mis à jour.'); return redirect('club:liste_conseil')
     membres_existants = set(MembreConseilAdministration.objects.filter(saison=saison, actif=True).values_list('adherent_id', flat=True)) if saison else set()
-    return render(request, 'club/ajout_groupe_conseil.html', {
-        'saison': saison,
-        'saisons': SaisonSportive.objects.select_related('club').order_by('-date_debut', 'club__nom'),
-        'fonctions': fonctions,
-        'fonctions_selectionnees': [int(x) for x in fonctions_selectionnees if str(x).isdigit()],
-        'adherents': adherents,
-        'membres_existants': membres_existants,
-        'adherents_disponibles_count': adherents.count(),
-        'fonctions_actives_count': fonctions.count(),
-    })
+    return render(request, 'club/ajout_groupe_conseil.html', {'saison': saison, 'saisons': SaisonSportive.objects.filter(club=club).order_by('-date_debut'), 'fonctions': fonctions, 'fonctions_selectionnees': [int(x) for x in fonctions_selectionnees if str(x).isdigit()], 'adherents': adherents, 'membres_existants': membres_existants, 'adherents_disponibles_count': adherents.count(), 'fonctions_actives_count': fonctions.count()})
 
 
 @club_permission_required('conseil_change')
 def creer_membre_conseil(request):
+    club = club_requis(request)
     recherche = request.POST.get('recherche_adherent') or request.GET.get('q', '')
-    form = MembreConseilAdministrationForm(request.POST or None, recherche_adherent=recherche)
-    if request.method == 'POST':
-        if form.is_valid():
-            membre = form.save()
-            messages.success(request, 'Membre du conseil ajouté. La liste est actualisée avec le nouveau classement.')
-            return redirect(f"{reverse('club:liste_conseil')}?saison={membre.saison_id}")
-        messages.error(request, 'Le membre n’a pas été ajouté : vérifiez les champs du formulaire.')
-    return render(request, 'club/formulaire_membre_conseil.html', {
-        'form': form,
-        'titre': "Ajouter un membre du conseil d'administration",
-        'recherche_adherent': recherche,
-        'mode': 'creation',
-        'adherents_disponibles_count': Adherent.objects.filter(statut__in=['actif', 'invite']).count(),
-        'fonctions_actives_count': FonctionConseilAdministration.objects.filter(active=True).count(),
-        'saisons_count': SaisonSportive.objects.count(),
-    })
+    form = MembreConseilAdministrationForm(request.POST or None, recherche_adherent=recherche, club=club)
+    if request.method == 'POST' and form.is_valid():
+        membre = form.save(commit=False); membre.save(); form.save_m2m()
+        messages.success(request, 'Membre enregistré avec ses fonctions.'); return redirect(f"{reverse('club:liste_conseil')}?saison={membre.saison_id}")
+    return render(request, 'club/formulaire_membre_conseil.html', {'form': form, 'titre': "Ajouter un membre à la gouvernance", 'recherche_adherent': recherche, 'mode': 'creation', 'adherents_disponibles_count': Adherent.objects.filter(club=club, statut__in=['actif', 'invite']).count(), 'fonctions_actives_count': FonctionConseilAdministration.objects.filter(club=club, active=True).count(), 'saisons_count': SaisonSportive.objects.filter(club=club).count()})
 
 
 @club_permission_required('conseil_change')
 def modifier_membre_conseil(request, membre_id):
-    membre = get_object_or_404(MembreConseilAdministration.objects.select_related('adherent', 'saison').prefetch_related('fonctions'), pk=membre_id)
+    club = club_requis(request)
+    membre = get_object_or_404(MembreConseilAdministration.objects.select_related('adherent', 'saison').prefetch_related('fonctions'), pk=membre_id, saison__club=club)
     recherche = request.POST.get('recherche_adherent') or request.GET.get('q', '')
-    form = MembreConseilAdministrationForm(request.POST or None, instance=membre, recherche_adherent=recherche)
-    if request.method == 'POST':
-        if form.is_valid():
-            membre = form.save()
-            messages.success(request, 'Membre du conseil modifié. La liste est actualisée avec les modifications apportées.')
-            return redirect(f"{reverse('club:liste_conseil')}?saison={membre.saison_id}")
-        messages.error(request, 'Le membre n’a pas été modifié : vérifiez les champs du formulaire.')
-    return render(request, 'club/formulaire_membre_conseil.html', {
-        'form': form,
-        'titre': "Modifier un membre du conseil d'administration",
-        'recherche_adherent': recherche,
-        'mode': 'modification',
-        'membre': membre,
-        'adherents_disponibles_count': Adherent.objects.filter(statut__in=['actif', 'invite']).count(),
-        'fonctions_actives_count': FonctionConseilAdministration.objects.filter(active=True).count(),
-    })
+    form = MembreConseilAdministrationForm(request.POST or None, instance=membre, recherche_adherent=recherche, club=club)
+    if request.method == 'POST' and form.is_valid():
+        membre = form.save(commit=False); membre.save(); form.save_m2m()
+        messages.success(request, 'Mandat et fonctions enregistrés.'); return redirect(f"{reverse('club:liste_conseil')}?saison={membre.saison_id}")
+    return render(request, 'club/formulaire_membre_conseil.html', {'form': form, 'titre': 'Modifier un mandat de gouvernance', 'recherche_adherent': recherche, 'mode': 'modification', 'membre': membre, 'adherents_disponibles_count': Adherent.objects.filter(club=club, statut__in=['actif', 'invite']).count(), 'fonctions_actives_count': FonctionConseilAdministration.objects.filter(club=club, active=True).count()})
+
+
+@club_permission_required('conseil_change')
+def enregistrer_sortie_membre_conseil(request, membre_id):
+    club = club_requis(request)
+    membre = get_object_or_404(MembreConseilAdministration, pk=membre_id, saison__club=club)
+    form = SortieMembreConseilForm(request.POST or None, instance=membre)
+    if request.method == 'POST' and form.is_valid():
+        obj = form.save(commit=False); obj.actif = False; obj.statut_mandat = 'termine'; obj.save()
+        messages.success(request, 'Sortie enregistrée. Le siège peut rester vacant ou être remplacé.'); return redirect('club:liste_conseil')
+    return render(request, 'club/formulaire.html', {'form': form, 'titre': f'Enregistrer la sortie de {membre.adherent}'})
+
+
+@club_permission_required('conseil_change')
+def decider_cooptation(request, membre_id):
+    club = club_requis(request)
+    membre = get_object_or_404(MembreConseilAdministration, pk=membre_id, saison__club=club, mode_entree='coopte')
+    form = DecisionCooptationForm(request.POST or None, instance=membre)
+    if request.method == 'POST' and form.is_valid():
+        form.save(); messages.success(request, 'Décision de l’AG enregistrée.'); return redirect('club:liste_conseil')
+    return render(request, 'club/formulaire.html', {'form': form, 'titre': f'Ratification de la cooptation — {membre.adherent}'})
 
 
 @club_permission_required('conseil_change')
 def supprimer_membre_conseil(request, membre_id):
-    membre = get_object_or_404(MembreConseilAdministration, pk=membre_id)
+    club = club_requis(request)
+    membre = get_object_or_404(MembreConseilAdministration, pk=membre_id, saison__club=club)
     if request.method == 'POST':
-        membre.delete()
-        messages.success(request, 'Membre retiré du conseil.')
+        if membre.remplacements.exists() or membre.date_fin_reelle:
+            membre.actif = False; membre.statut_mandat = 'termine'; membre.save()
+            messages.warning(request, 'Mandat historisé : il a été clôturé plutôt que supprimé.')
+        else:
+            membre.delete(); messages.success(request, 'Mandat supprimé.')
         return redirect('club:liste_conseil')
-    return render(request, 'club/confirmation.html', {
-        'titre': 'Retirer ce membre du conseil ?',
-        'message': f'{membre.adherent} - {membre.saison}',
-    })
+    return render(request, 'club/confirmation.html', {'titre': 'Supprimer ou clôturer ce mandat ?', 'message': f'{membre.adherent} - {membre.saison}'})
 
 
 # =============================================================================
@@ -1558,7 +2028,8 @@ def supprimer_membre_conseil(request, membre_id):
 
 @club_permission_required('evenements_view')
 def liste_evenements(request):
-    evenements = EvenementClub.objects.select_related('club','saison').annotate(
+    club = club_requis(request)
+    evenements = EvenementClub.objects.filter(club=club).select_related('club','saison').annotate(
         nb_oui=Count('reponses', filter=Q(reponses__reponse='oui')),
         nb_non=Count('reponses', filter=Q(reponses__reponse='non')),
         nb_attente=Count('reponses', filter=Q(reponses__reponse='en_attente')),
@@ -1570,20 +2041,24 @@ def liste_evenements(request):
 def creer_evenement(request):
     form = EvenementClubForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
-        evenement = form.save(); messages.success(request, 'Événement créé.'); return redirect('club:detail_evenement', evenement.id)
+        evenement = form.save(commit=False)
+        evenement.club = club_requis(request)
+        evenement.save()
+        messages.success(request, 'Événement créé.')
+        return redirect('club:detail_evenement', evenement.id)
     return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Créer un événement club'})
 
 
 @club_permission_required('evenements_view')
 def detail_evenement(request, evenement_id):
-    evenement = get_object_or_404(EvenementClub.objects.select_related('club','saison'), pk=evenement_id)
+    evenement = get_object_or_404(EvenementClub.objects.select_related('club','saison'), pk=evenement_id, club=club_requis(request))
     reponses = evenement.reponses.select_related('adherent').prefetch_related('accompagnants').order_by('adherent__nom', 'nom_externe')
     return render(request, 'club/detail_evenement.html', {'evenement': evenement, 'reponses': reponses})
 
 
 @club_permission_required('evenements_change')
 def modifier_evenement(request, evenement_id):
-    evenement = get_object_or_404(EvenementClub, pk=evenement_id)
+    evenement = get_object_or_404(EvenementClub, pk=evenement_id, club=club_requis(request))
     form = EvenementClubForm(request.POST or None, instance=evenement)
     if request.method == 'POST' and form.is_valid():
         form.save(); messages.success(request, 'Événement modifié.'); return redirect('club:detail_evenement', evenement.id)
@@ -1592,7 +2067,7 @@ def modifier_evenement(request, evenement_id):
 
 @club_permission_required('evenements_change')
 def inviter_adherents_evenement(request, evenement_id):
-    evenement = get_object_or_404(EvenementClub, pk=evenement_id)
+    evenement = get_object_or_404(EvenementClub, pk=evenement_id, club=club_requis(request))
     if request.method == 'POST':
         adherents = recherche_intelligente_adherents(Adherent.objects.filter(club=evenement.club, statut__in=['actif', 'invite']), '')
         crees = 0
@@ -1607,7 +2082,7 @@ def inviter_adherents_evenement(request, evenement_id):
 
 @club_permission_required('evenements_change')
 def ajouter_reponse_evenement(request, evenement_id):
-    evenement = get_object_or_404(EvenementClub, pk=evenement_id)
+    evenement = get_object_or_404(EvenementClub, pk=evenement_id, club=club_requis(request))
     form = ReponseEvenementAdminForm(request.POST or None, evenement=evenement)
     if request.method == 'POST' and form.is_valid():
         reponse = form.save(); messages.success(request, 'Réponse ajoutée.'); return redirect('club:detail_evenement', reponse.evenement_id)
@@ -1630,92 +2105,328 @@ def repondre_evenement(request, token):
 
 
 # =============================================================================
-# V7 - Course nature et bénévoles
+# Manifestations et bénévoles
 # =============================================================================
 
-@club_permission_required('course_nature_view')
-def liste_courses_nature(request):
-    courses = CourseNature.objects.select_related('club','saison').annotate(nb_benevoles=Count('benevoles', filter=Q(benevoles__disponibilite='oui'))).order_by('-date')
-    return render(request, 'club/liste_courses_nature.html', {'courses': courses})
+@club_permission_required("course_nature_view")
+def liste_manifestations(request):
+    club = club_requis(request)
+    manifestations = (
+        Manifestation.objects
+        .filter(club=club)
+        .select_related("club", "saison")
+        .annotate(
+            nb_benevoles=Count(
+                "benevoles",
+                filter=Q(benevoles__disponibilite="oui"),
+            )
+        )
+        .order_by("-date", "nom")
+    )
+    return render(
+        request,
+        "club/liste_courses_nature.html",
+        {
+            "manifestations": manifestations,
+            "courses": manifestations,
+        },
+    )
 
 
-@club_permission_required('course_nature_change')
-def creer_course_nature(request):
-    form = CourseNatureForm(request.POST or None)
-    if request.method == 'POST' and form.is_valid():
-        course = form.save(); messages.success(request, 'Course nature créée.'); return redirect('club:detail_course_nature', course.id)
-    return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Créer une course nature'})
+@club_permission_required("course_nature_change")
+def creer_manifestation(request):
+    club = club_requis(request)
+    form = ManifestationForm(
+        request.POST or None,
+        club=club,
+        initial={"club": club},
+    )
+    if request.method == "POST" and form.is_valid():
+        manifestation = form.save(commit=False)
+        manifestation.club = club
+        manifestation.save()
+        messages.success(request, "Manifestation créée.")
+        return redirect(
+            "club:detail_course_nature",
+            manifestation.id,
+        )
+    return render(
+        request,
+        "club/formulaire.html",
+        {
+            "form": form,
+            "titre": "Créer une manifestation",
+        },
+    )
 
 
-@club_permission_required('course_nature_view')
-def detail_course_nature(request, course_id):
-    course = get_object_or_404(CourseNature.objects.select_related('club','saison'), pk=course_id)
-    services = course.services.annotate(nb_oui=Count('benevoles', filter=Q(benevoles__disponibilite='oui'))).order_by('ordre_affichage','type_service')
-    benevoles = course.benevoles.select_related('service','adherent').order_by('service__ordre_affichage','nom','prenom')
-    return render(request, 'club/detail_course_nature.html', {'course': course, 'services': services, 'benevoles': benevoles})
+@club_permission_required("course_nature_view")
+def detail_manifestation(request, manifestation_id):
+    manifestation = get_object_or_404(
+        Manifestation.objects.select_related("club", "saison"),
+        pk=manifestation_id,
+        club=club_requis(request),
+    )
+    services = (
+        manifestation.services
+        .annotate(
+            nb_oui=Count(
+                "benevoles",
+                filter=Q(benevoles__disponibilite="oui"),
+            )
+        )
+        .order_by("ordre_affichage", "type_service")
+    )
+    benevoles = (
+        manifestation.benevoles
+        .select_related("service", "adherent")
+        .order_by("service__ordre_affichage", "nom", "prenom")
+    )
+    return render(
+        request,
+        "club/detail_course_nature.html",
+        {
+            "manifestation": manifestation,
+            "course": manifestation,
+            "services": services,
+            "benevoles": benevoles,
+        },
+    )
 
 
-@club_permission_required('course_nature_change')
-def modifier_course_nature(request, course_id):
-    course = get_object_or_404(CourseNature, pk=course_id)
-    form = CourseNatureForm(request.POST or None, instance=course)
-    if request.method == 'POST' and form.is_valid():
-        form.save(); messages.success(request, 'Course nature modifiée.'); return redirect('club:detail_course_nature', course.id)
-    return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Modifier une course nature'})
+@club_permission_required("course_nature_change")
+def modifier_manifestation(request, manifestation_id):
+    manifestation = get_object_or_404(
+        Manifestation,
+        pk=manifestation_id,
+        club=club_requis(request),
+    )
+    form = ManifestationForm(
+        request.POST or None,
+        instance=manifestation,
+        club=manifestation.club,
+    )
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Manifestation modifiée.")
+        return redirect(
+            "club:detail_course_nature",
+            manifestation.id,
+        )
+    return render(
+        request,
+        "club/formulaire.html",
+        {
+            "form": form,
+            "titre": "Modifier une manifestation",
+        },
+    )
 
 
-@club_permission_required('course_nature_change')
-def creer_services_defaut_course(request, course_id):
-    course = get_object_or_404(CourseNature, pk=course_id)
-    if request.method == 'POST':
-        defaults = [
-            ('remise_dossards', 'Remise des dossards', 6), ('securite', 'Sécurité / signaleurs', 20),
-            ('ravitaillement', 'Ravitaillement', 8), ('restauration', 'Restauration', 10),
-            ('logistique', 'Logistique', 8), ('communication', 'Communication', 3),
-            ('accueil', 'Accueil participants', 4), ('parcours', 'Balisage / parcours', 8),
+@club_permission_required("course_nature_change")
+def creer_services_defaut_manifestation(request, manifestation_id):
+    manifestation = get_object_or_404(
+        Manifestation,
+        pk=manifestation_id,
+        club=club_requis(request),
+    )
+    if request.method == "POST":
+        services_defaut = [
+            ("accueil", "Accueil", 4),
+            ("inscriptions", "Inscriptions / remise de documents", 4),
+            ("securite", "Sécurité", 8),
+            ("restauration", "Restauration", 6),
+            ("logistique", "Logistique", 6),
+            ("communication", "Communication", 3),
+            ("installation", "Installation", 6),
+            ("demontage", "Démontage / rangement", 6),
         ]
-        for ordre, (type_service, nom, capacite) in enumerate(defaults, start=1):
-            ServiceCourseNature.objects.get_or_create(course=course, type_service=type_service, defaults={'nom': nom, 'capacite_souhaitee': capacite, 'ordre_affichage': ordre})
-        messages.success(request, 'Services par défaut créés ou déjà existants.')
-    return redirect('club:detail_course_nature', course.id)
+        for ordre, (type_service, nom, capacite) in enumerate(
+            services_defaut,
+            start=1,
+        ):
+            ServiceManifestation.objects.get_or_create(
+                manifestation=manifestation,
+                type_service=type_service,
+                defaults={
+                    "nom": nom,
+                    "capacite_souhaitee": capacite,
+                    "ordre_affichage": ordre,
+                },
+            )
+        messages.success(
+            request,
+            "Les services par défaut ont été créés ou existaient déjà.",
+        )
+    return redirect(
+        "club:detail_course_nature",
+        manifestation.id,
+    )
 
 
-@club_permission_required('course_nature_change')
-def ajouter_service_course(request, course_id):
-    course = get_object_or_404(CourseNature, pk=course_id)
-    form = ServiceCourseNatureForm(request.POST or None, course=course)
-    if request.method == 'POST' and form.is_valid():
-        service = form.save(); messages.success(request, 'Service ajouté.'); return redirect('club:detail_course_nature', service.course_id)
-    return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Ajouter un service'})
+@club_permission_required("course_nature_change")
+def ajouter_service_manifestation(request, manifestation_id):
+    manifestation = get_object_or_404(
+        Manifestation,
+        pk=manifestation_id,
+        club=club_requis(request),
+    )
+    form = ServiceManifestationForm(
+        request.POST or None,
+        manifestation=manifestation,
+        club=manifestation.club,
+    )
+    if request.method == "POST" and form.is_valid():
+        service = form.save()
+        messages.success(request, "Service ajouté.")
+        return redirect(
+            "club:detail_course_nature",
+            service.manifestation_id,
+        )
+    return render(
+        request,
+        "club/formulaire.html",
+        {
+            "form": form,
+            "titre": "Ajouter un service",
+        },
+    )
 
 
-@club_permission_required('course_nature_change')
-def ajouter_benevole_course(request, course_id):
-    course = get_object_or_404(CourseNature, pk=course_id)
-    form = BenevoleCourseNatureForm(request.POST or None, course=course)
-    if request.method == 'POST' and form.is_valid():
-        benevole = form.save(); messages.success(request, 'Bénévole ajouté.'); return redirect('club:detail_course_nature', benevole.course_id)
-    return render(request, 'club/formulaire.html', {'form': form, 'titre': 'Ajouter un bénévole'})
+@club_permission_required("course_nature_change")
+def ajouter_benevole_manifestation(request, manifestation_id):
+    manifestation = get_object_or_404(
+        Manifestation,
+        pk=manifestation_id,
+        club=club_requis(request),
+    )
+    form = BenevoleManifestationForm(
+        request.POST or None,
+        manifestation=manifestation,
+        club=manifestation.club,
+    )
+    if request.method == "POST" and form.is_valid():
+        benevole = form.save()
+        messages.success(request, "Bénévole ajouté.")
+        return redirect(
+            "club:detail_course_nature",
+            benevole.manifestation_id,
+        )
+    return render(
+        request,
+        "club/formulaire.html",
+        {
+            "form": form,
+            "titre": "Ajouter un bénévole",
+        },
+    )
 
 
-@club_permission_required('course_nature_change')
-def inviter_adherents_course(request, course_id):
-    course = get_object_or_404(CourseNature, pk=course_id)
-    if request.method == 'POST':
+@club_permission_required("course_nature_change")
+def inviter_adherents_manifestation(request, manifestation_id):
+    manifestation = get_object_or_404(
+        Manifestation,
+        pk=manifestation_id,
+        club=club_requis(request),
+    )
+    if request.method == "POST":
         crees = 0
+        adherents = recherche_intelligente_adherents(
+            Adherent.objects.filter(
+                club=manifestation.club,
+                statut__in=["actif", "invite"],
+            ),
+            "",
+        )
         with transaction.atomic():
-            for adherent in recherche_intelligente_adherents(Adherent.objects.filter(club=course.club, statut__in=['actif', 'invite']), ''):
-                obj, created = BenevoleCourseNature.objects.get_or_create(course=course, adherent=adherent)
+            for adherent in adherents:
+                _, created = BenevoleManifestation.objects.get_or_create(
+                    manifestation=manifestation,
+                    adherent=adherent,
+                )
                 if created:
                     crees += 1
-        messages.success(request, f'{crees} bénévole(s) adhérent(s) préparé(s). Les liens sécurisés sont disponibles dans le détail de la course.')
-    return redirect('club:detail_course_nature', course.id)
+        messages.success(
+            request,
+            f"{crees} bénévole(s) adhérent(s) préparé(s). "
+            "Les liens sécurisés sont disponibles dans le détail "
+            "de la manifestation.",
+        )
+    return redirect(
+        "club:detail_course_nature",
+        manifestation.id,
+    )
 
 
-def repondre_benevolat_course(request, token):
-    benevole = get_object_or_404(BenevoleCourseNature.objects.select_related('course','service','adherent'), token=token)
-    form = BenevoleCourseNaturePublicForm(request.POST or None, instance=benevole, course=benevole.course)
-    if request.method == 'POST' and form.is_valid():
-        form.save(); messages.success(request, 'Votre réponse bénévole a été enregistrée.')
-        return render(request, 'club/reponse_publique_ok.html', {'titre': 'Réponse enregistrée', 'message': 'Merci pour votre retour.'})
-    return render(request, 'club/repondre_benevolat_course.html', {'form': form, 'benevole': benevole, 'course': benevole.course})
+def repondre_benevolat_manifestation(request, token):
+    benevole = get_object_or_404(
+        BenevoleManifestation.objects.select_related(
+            "manifestation",
+            "service",
+            "adherent",
+        ),
+        token=token,
+    )
+    form = BenevoleManifestationPublicForm(
+        request.POST or None,
+        instance=benevole,
+        manifestation=benevole.manifestation,
+    )
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(
+            request,
+            "Votre réponse bénévole a été enregistrée.",
+        )
+        return render(
+            request,
+            "club/reponse_publique_ok.html",
+            {
+                "titre": "Réponse enregistrée",
+                "message": "Merci pour votre retour.",
+            },
+        )
+    return render(
+        request,
+        "club/repondre_benevolat_course.html",
+        {
+            "form": form,
+            "benevole": benevole,
+            "manifestation": benevole.manifestation,
+            "course": benevole.manifestation,
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Alias temporaires pour les URLs et templates historiques
+# ---------------------------------------------------------------------------
+liste_courses_nature = liste_manifestations
+creer_course_nature = creer_manifestation
+
+
+def detail_course_nature(request, course_id):
+    return detail_manifestation(request, course_id)
+
+
+def modifier_course_nature(request, course_id):
+    return modifier_manifestation(request, course_id)
+
+
+def creer_services_defaut_course(request, course_id):
+    return creer_services_defaut_manifestation(request, course_id)
+
+
+def ajouter_service_course(request, course_id):
+    return ajouter_service_manifestation(request, course_id)
+
+
+def ajouter_benevole_course(request, course_id):
+    return ajouter_benevole_manifestation(request, course_id)
+
+
+def inviter_adherents_course(request, course_id):
+    return inviter_adherents_manifestation(request, course_id)
+
+
+repondre_benevolat_course = repondre_benevolat_manifestation

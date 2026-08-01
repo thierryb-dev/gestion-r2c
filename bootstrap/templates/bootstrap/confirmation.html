@@ -1,0 +1,125 @@
+{% load static %}
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <title>Confirmer la configuration</title>
+
+  <link rel="stylesheet" href="{% static 'club/css/club.css' %}">
+</head>
+
+<body>
+  <main class="container" style="max-width: 900px; padding-top: 3rem;">
+    <section class="card">
+      <header style="margin-bottom: 2rem;">
+        <p style="margin: 0 0 .5rem;">
+          Étape {{ etape }} sur {{ total_etapes }}
+        </p>
+
+        <div
+          aria-label="Progression"
+          style="height: 8px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-bottom: 1.5rem;"
+        >
+          <div
+            style="height: 100%; width: {{ progression }}%; background: currentColor;"
+          ></div>
+        </div>
+
+        <h1>Confirmer la configuration</h1>
+
+        <p>
+          Vérifie les informations ci-dessous avant de créer définitivement
+          la plateforme.
+        </p>
+      </header>
+
+      {% if messages %}
+        <div class="messages" aria-live="polite">
+          {% for message in messages %}
+            <div
+              class="msg {{ message.tags }}"
+              role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}"
+            >
+              {{ message }}
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      <div class="card" style="margin-bottom: 1.5rem;">
+        <h2>Organisation</h2>
+
+        <dl>
+          <dt>Nom</dt>
+          <dd>{{ organization_data.name }}</dd>
+
+          <dt>Type</dt>
+          <dd>{{ organization_data.organization_type }}</dd>
+
+          <dt>Ville</dt>
+          <dd>{{ organization_data.city|default:"—" }}</dd>
+
+          <dt>Pays</dt>
+          <dd>{{ organization_data.country|default:"—" }}</dd>
+
+          <dt>Email</dt>
+          <dd>{{ organization_data.email|default:"—" }}</dd>
+
+          <dt>Téléphone</dt>
+          <dd>{{ organization_data.phone|default:"—" }}</dd>
+
+          <dt>Site web</dt>
+          <dd>{{ organization_data.website|default:"—" }}</dd>
+        </dl>
+      </div>
+
+      <div class="card" style="margin-bottom: 1.5rem;">
+        <h2>Club principal</h2>
+
+        <dl>
+          <dt>Nom</dt>
+          <dd>{{ club_data.nom }}</dd>
+
+          <dt>Sigle</dt>
+          <dd>{{ club_data.sigle|default:"—" }}</dd>
+
+          <dt>Ville</dt>
+          <dd>{{ club_data.ville|default:"—" }}</dd>
+
+          <dt>Pays</dt>
+          <dd>{{ club_data.pays|default:"—" }}</dd>
+
+          <dt>Email</dt>
+          <dd>{{ club_data.email|default:"—" }}</dd>
+
+          <dt>Téléphone</dt>
+          <dd>{{ club_data.telephone|default:"—" }}</dd>
+
+          <dt>Site web</dt>
+          <dd>{{ club_data.site_web|default:"—" }}</dd>
+        </dl>
+      </div>
+
+      <form method="post">
+        {% csrf_token %}
+
+        <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+          <a href="{% url 'bootstrap:club' %}" class="btn">
+            Modifier le club
+          </a>
+
+          <a href="{% url 'bootstrap:organisation' %}" class="btn">
+            Modifier l'organisation
+          </a>
+
+          <button type="submit" class="btn btn-primary">
+            Confirmer et créer la plateforme
+          </button>
+        </div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

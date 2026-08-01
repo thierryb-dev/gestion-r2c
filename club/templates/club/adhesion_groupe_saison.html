@@ -13,6 +13,12 @@
 </section>
 
 <div class="card">
+  {% if form.errors %}
+    <div class="alert alert-danger">
+      <strong>Le formulaire contient une erreur.</strong>
+      {{ form.errors }}
+    </div>
+  {% endif %}
   <form method="get" class="grid">
     {{ form.as_p }}
     <p><label>Recherche adhérent</label><input class="form-control" name="q" value="{{ request.GET.q }}" placeholder="Nom, prénom, email ou téléphone"></p>
@@ -28,6 +34,10 @@
   <input type="hidden" name="saison" value="{{ saison.id }}">
   <input type="hidden" name="date_adhesion_defaut" value="{{ form.cleaned_data.date_adhesion_defaut|date:'Y-m-d' }}">
   <input type="hidden" name="statut" value="{{ form.cleaned_data.statut }}">
+  <input type="hidden" name="profil" value="{{ form.cleaned_data.profil }}">
+  {% if form.cleaned_data.inclure_statistiques %}
+    <input type="hidden" name="inclure_statistiques" value="on">
+  {% endif %}
 
   <section class="page-header compact">
     <div>

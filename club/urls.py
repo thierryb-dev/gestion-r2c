@@ -32,6 +32,10 @@ urlpatterns = [
     path('inscriptions/<int:inscription_id>/retirer/', views.retirer_inscription, name='retirer_inscription'),
     path('inscriptions/matrice/', views.matrice_inscriptions, name='matrice_inscriptions'),
     path('conseil/', views.liste_conseil, name='liste_conseil'),
+    path('conseil/parametres/', views.configurer_gouvernance, name='configurer_gouvernance'),
+    path('conseil/sieges/', views.liste_sieges_conseil, name='liste_sieges_conseil'),
+    path('conseil/sieges/ajouter/', views.creer_siege_conseil, name='creer_siege_conseil'),
+    path('conseil/sieges/<int:siege_id>/modifier/', views.modifier_siege_conseil, name='modifier_siege_conseil'),
     path('conseil/fonctions/', views.liste_fonctions_conseil, name='liste_fonctions_conseil'),
     path('conseil/fonctions/ajouter/', views.creer_fonction_conseil, name='creer_fonction_conseil'),
     path('conseil/fonctions/<int:fonction_id>/modifier/', views.modifier_fonction_conseil, name='modifier_fonction_conseil'),
@@ -39,6 +43,8 @@ urlpatterns = [
     path('conseil/ajouter/', views.creer_membre_conseil, name='creer_membre_conseil'),
     path('conseil/ajout-groupe/', views.ajouter_membres_conseil_groupe, name='ajouter_membres_conseil_groupe'),
     path('conseil/<int:membre_id>/modifier/', views.modifier_membre_conseil, name='modifier_membre_conseil'),
+    path('conseil/<int:membre_id>/sortie/', views.enregistrer_sortie_membre_conseil, name='enregistrer_sortie_membre_conseil'),
+    path('conseil/<int:membre_id>/ratification/', views.decider_cooptation, name='decider_cooptation'),
     path('conseil/<int:membre_id>/supprimer/', views.supprimer_membre_conseil, name='supprimer_membre_conseil'),
     path('evenements/', views.liste_evenements, name='liste_evenements'),
     path('evenements/ajouter/', views.creer_evenement, name='creer_evenement'),
@@ -47,15 +53,99 @@ urlpatterns = [
     path('evenements/<int:evenement_id>/inviter-adherents/', views.inviter_adherents_evenement, name='inviter_adherents_evenement'),
     path('evenements/<int:evenement_id>/reponses/ajouter/', views.ajouter_reponse_evenement, name='ajouter_reponse_evenement'),
     path('r/evenement/<str:token>/', views.repondre_evenement, name='repondre_evenement'),
-    path('course-nature/', views.liste_courses_nature, name='liste_courses_nature'),
-    path('course-nature/ajouter/', views.creer_course_nature, name='creer_course_nature'),
-    path('course-nature/<int:course_id>/', views.detail_course_nature, name='detail_course_nature'),
-    path('course-nature/<int:course_id>/modifier/', views.modifier_course_nature, name='modifier_course_nature'),
-    path('course-nature/<int:course_id>/services-defaut/', views.creer_services_defaut_course, name='creer_services_defaut_course'),
-    path('course-nature/<int:course_id>/services/ajouter/', views.ajouter_service_course, name='ajouter_service_course'),
-    path('course-nature/<int:course_id>/benevoles/ajouter/', views.ajouter_benevole_course, name='ajouter_benevole_course'),
-    path('course-nature/<int:course_id>/inviter-adherents/', views.inviter_adherents_course, name='inviter_adherents_course'),
-    path('r/course-nature/<str:token>/', views.repondre_benevolat_course, name='repondre_benevolat_course'),
+    # Manifestations opérationnelles
+    path(
+        'manifestations/',
+        views.liste_manifestations,
+        name='liste_manifestations',
+    ),
+    path(
+        'manifestations/ajouter/',
+        views.creer_manifestation,
+        name='creer_manifestation',
+    ),
+    path(
+        'manifestations/<int:manifestation_id>/',
+        views.detail_manifestation,
+        name='detail_manifestation',
+    ),
+    path(
+        'manifestations/<int:manifestation_id>/modifier/',
+        views.modifier_manifestation,
+        name='modifier_manifestation',
+    ),
+    path(
+        'manifestations/<int:manifestation_id>/services-defaut/',
+        views.creer_services_defaut_manifestation,
+        name='creer_services_defaut_manifestation',
+    ),
+    path(
+        'manifestations/<int:manifestation_id>/services/ajouter/',
+        views.ajouter_service_manifestation,
+        name='ajouter_service_manifestation',
+    ),
+    path(
+        'manifestations/<int:manifestation_id>/benevoles/ajouter/',
+        views.ajouter_benevole_manifestation,
+        name='ajouter_benevole_manifestation',
+    ),
+    path(
+        'manifestations/<int:manifestation_id>/inviter-adherents/',
+        views.inviter_adherents_manifestation,
+        name='inviter_adherents_manifestation',
+    ),
+    path(
+        'r/manifestation/<str:token>/',
+        views.repondre_benevolat_manifestation,
+        name='repondre_benevolat_manifestation',
+    ),
+
+    # Alias temporaires de compatibilité avec les anciennes URLs Course nature.
+    path(
+        'course-nature/',
+        views.liste_manifestations,
+        name='liste_courses_nature',
+    ),
+    path(
+        'course-nature/ajouter/',
+        views.creer_manifestation,
+        name='creer_course_nature',
+    ),
+    path(
+        'course-nature/<int:manifestation_id>/',
+        views.detail_manifestation,
+        name='detail_course_nature',
+    ),
+    path(
+        'course-nature/<int:manifestation_id>/modifier/',
+        views.modifier_manifestation,
+        name='modifier_course_nature',
+    ),
+    path(
+        'course-nature/<int:manifestation_id>/services-defaut/',
+        views.creer_services_defaut_manifestation,
+        name='creer_services_defaut_course',
+    ),
+    path(
+        'course-nature/<int:manifestation_id>/services/ajouter/',
+        views.ajouter_service_manifestation,
+        name='ajouter_service_course',
+    ),
+    path(
+        'course-nature/<int:manifestation_id>/benevoles/ajouter/',
+        views.ajouter_benevole_manifestation,
+        name='ajouter_benevole_course',
+    ),
+    path(
+        'course-nature/<int:manifestation_id>/inviter-adherents/',
+        views.inviter_adherents_manifestation,
+        name='inviter_adherents_course',
+    ),
+    path(
+        'r/course-nature/<str:token>/',
+        views.repondre_benevolat_manifestation,
+        name='repondre_benevolat_course',
+    ),
     path('seances/', views.liste_seances, name='liste_seances'),
 
     # Alias avec accent pour éviter les erreurs si l'utilisateur saisit /club/séances/ manuellement.

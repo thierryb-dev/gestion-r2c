@@ -1,0 +1,72 @@
+{% load static %}
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <title>Initialisation de la plateforme</title>
+
+  <link rel="stylesheet" href="{% static 'club/css/club.css' %}">
+</head>
+
+<body>
+  <main class="container" style="max-width: 760px; padding-top: 3rem;">
+    <section class="card">
+      <header style="margin-bottom: 2rem;">
+        <p style="margin: 0 0 .5rem;">
+          Étape {{ etape }} sur {{ total_etapes }}
+        </p>
+
+        <div
+          aria-label="Progression"
+          style="height: 8px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-bottom: 1.5rem;"
+        >
+          <div
+            style="height: 100%; width: {{ progression }}%; background: currentColor;"
+          ></div>
+        </div>
+
+        <h1>Bienvenue</h1>
+
+        <p>
+          Cette plateforme n'a pas encore été configurée.
+          L'assistant va créer la première organisation,
+          son club principal et votre rôle de propriétaire.
+        </p>
+      </header>
+
+      <div class="card" style="margin-bottom: 1.5rem;">
+        <h2>Ce qui sera créé</h2>
+
+        <ul>
+          <li>une organisation SaaS ;</li>
+          <li>un club principal lié à cette organisation ;</li>
+          <li>votre adhésion avec le rôle de propriétaire ;</li>
+          <li>les paramètres nécessaires au premier démarrage.</li>
+        </ul>
+      </div>
+
+      <div class="card" style="margin-bottom: 1.5rem;">
+        <h2>Parcours de configuration</h2>
+
+        <ol>
+          <li>Bienvenue</li>
+          <li>Organisation</li>
+          <li>Club principal</li>
+          <li>Confirmation</li>
+          <li>Terminé</li>
+        </ol>
+      </div>
+
+      <form method="post">
+        {% csrf_token %}
+
+        <button type="submit" class="btn btn-primary">
+          Commencer la configuration
+        </button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

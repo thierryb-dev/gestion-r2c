@@ -1,132 +1,63 @@
 {% extends "club/base.html" %}
-{% block title %}Conseil d'administration{% endblock %}
+{% block title %}{{ configuration.libelle_instance }}{% endblock %}
 {% block content %}
 <section class="page-header">
   <div>
-    <h1>Conseil d'administration</h1>
-    <p>Parcours optimisé : créez d’abord la saison sportive, puis importez ou créez les adhérents, puis affectez-les au conseil avec une ou plusieurs fonctions.</p>
+    <h1>{{ configuration.libelle_instance }}</h1>
+    <p>Gouvernance configurable par association : aucun cycle imposé, renouvellement intégral, par tiers, par moitié, par collèges ou personnalisé.</p>
   </div>
   <div class="actions">
-    <a class="btn btn-primary" href="{% url 'club:liste_saisons' %}">Saisons sportives</a>
-    <a class="btn" href="{% url 'club:import_google_contacts' %}">Importer adhérents</a>
-    <a class="btn" href="{% url 'club:creer_adherent' %}">Créer un adhérent</a>
-    <a class="btn" href="{% url 'club:liste_fonctions_conseil' %}">Gérer les fonctions</a>
-    <a class="btn btn-primary" href="{% url 'club:ajouter_membres_conseil_groupe' %}">Ajout groupé</a>
-    <a class="btn" href="{% url 'club:creer_membre_conseil' %}">Ajouter un membre</a>
+    <a class="btn" href="{% url 'club:configurer_gouvernance' %}">Paramètres</a>
+    {% if configuration.gestion_sieges %}<a class="btn" href="{% url 'club:liste_sieges_conseil' %}">Sièges</a>{% endif %}
+    <a class="btn" href="{% url 'club:liste_fonctions_conseil' %}">Fonctions</a>
+    <a class="btn" href="{% url 'club:ajouter_membres_conseil_groupe' %}">Ajout groupé</a>
+    <a class="btn btn-primary" href="{% url 'club:creer_membre_conseil' %}">Ajouter un mandat</a>
   </div>
 </section>
 
-{% if not saisons %}
-<div class="card warning">
-  <h2>Avant de créer le conseil : créez une saison sportive</h2>
-  <p>Le conseil d’administration est rattaché à une saison. Créez d’abord la saison sportive, puis importez les adhérents et ajoutez les membres du conseil.</p>
-  <div class="actions">
-    <a class="btn btn-primary" href="{% url 'club:liste_saisons' %}">Créer une saison sportive</a>
-  </div>
-</div>
-{% endif %}
-
-{% if adherents_disponibles_count == 0 %}
-<div class="card warning">
-  <h2>Avant de créer le conseil : ajoutez les adhérents</h2>
-  <p>Aucun adhérent actif ou invité n’est disponible pour cette saison. Le conseil d’administration est composé d’adhérents : importez vos contacts Google ou créez les adhérents manuellement avant d’ajouter les membres du conseil.</p>
-  <div class="actions">
-    <a class="btn btn-primary" href="{% url 'club:import_google_contacts' %}">Importer depuis Google Contacts</a>
-    <a class="btn" href="{% url 'club:creer_adherent' %}">Créer un adhérent</a>
-    <a class="btn" href="{% url 'club:liste_adherents' %}">Voir les adhérents</a>
-  </div>
-</div>
-{% endif %}
-
-{% if fonctions_actives_count == 0 %}
-<div class="card warning">
-  <h2>Fonctions du conseil à préparer</h2>
-  <p>Aucune fonction active n’est disponible. Créez au moins une fonction : Président, Vice-président, Trésorier, Secrétaire, etc.</p>
-  <div class="actions">
-    <a class="btn btn-primary" href="{% url 'club:liste_fonctions_conseil' %}">Gérer les fonctions</a>
-  </div>
-</div>
-{% endif %}
-
-<div class="card muted">
-  <strong>Parcours conseillé :</strong>
-  1. Créer ou activer la saison sportive ·
-  2. Import Google Contacts ou création adhérent ·
-  3. Fonctions du conseil ·
-  4. Ajout groupé ou ajout individuel au conseil · 5. Suivi des tiers sortants et cooptations.
+<div class="card">
+  <strong>Mode statutaire :</strong> {{ configuration.get_mode_renouvellement_display }}
+  {% if configuration.mode_renouvellement == 'personnalise' and configuration.regle_personnalisee %}<p>{{ configuration.regle_personnalisee }}</p>{% endif %}
 </div>
 
-{% if mandats_sortants_count or cooptations_a_valider_count %}
+{% if cooptations_a_valider_count or sieges_vacants_count %}
 <div class="card warning">
-  <strong>Alertes conseil :</strong>
-  {{ mandats_sortants_count }} membre(s) sortant(s) · {{ cooptations_a_valider_count }} cooptation(s) à valider en AG.
+  {{ cooptations_a_valider_count }} cooptation(s) à ratifier en AG
+  {% if configuration.gestion_sieges %} · {{ sieges_vacants_count }} siège(s) vacant(s){% endif %}
 </div>
 {% endif %}
 
 <div class="card">
-  <form method="get" class="filters">
-    <label>Saison</label>
-    <select name="saison" class="form-control">
-      {% for s in saisons %}
-        <option value="{{ s.id }}" {% if saison and s.id == saison.id %}selected{% endif %}>{{ s }}</option>
-      {% endfor %}
-    </select>
-    <label>Recherche intelligente</label>
-    <input class="form-control" type="search" name="q" value="{{ recherche }}" placeholder="Nom, prénom, email, téléphone ou fonction">
-    <button class="btn btn-primary" type="submit">Rechercher</button>
-    <a class="btn" href="{% url 'club:liste_conseil' %}">Réinitialiser</a>
-  </form>
+<form method="get" class="filters">
+  <label>Saison / exercice</label>
+  <select name="saison" class="form-control">{% for s in saisons %}<option value="{{ s.id }}" {% if saison and s.id == saison.id %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+  <label><input type="checkbox" name="historique" value="1" {% if historique %}checked{% endif %}> Tout l’historique</label>
+  <input class="form-control" type="search" name="q" value="{{ recherche }}" placeholder="Personne, fonction, email">
+  <button class="btn btn-primary">Afficher</button>
+</form>
 </div>
 
 <div class="card table-responsive">
-  <table>
-    <thead>
-      <tr>
-        <th>Classement</th>
-        <th>Adhérent</th>
-        <th>Fonctions</th>
-        <th>Saison</th>
-        <th>Début</th>
-        <th>Fin prévue</th>
-        <th>Tiers</th>
-        <th>Mode</th>
-        <th>Statut</th>
-        <th>AG</th>
-        <th>Actif</th>
-        <th>Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for m in membres %}
-        <tr>
-          <td>{{ m.ordre_fonction|default:m.ordre_affichage }}</td>
-          <td>{{ m.adherent.nom }} {{ m.adherent.prenom }}</td>
-          <td>{{ m.fonctions_lisibles }}</td>
-          <td>{{ m.saison }}</td>
-          <td>{{ m.date_debut|date:"d/m/Y"|default:"—" }}</td>
-          <td>{{ m.date_fin|date:"d/m/Y"|default:"—" }}</td>
-          <td>{{ m.get_tiers_sortant_display|default:"—" }}</td>
-          <td>{{ m.get_mode_entree_display }}</td>
-          <td>{{ m.get_statut_mandat_display }}</td>
-          <td>{% if m.a_valider_ag %}À valider{% else %}—{% endif %}</td>
-          <td>{{ m.actif|yesno:"Oui,Non" }}</td>
-          <td>
-            <a href="{% url 'club:modifier_membre_conseil' m.id %}">Modifier</a>
-            ·
-            <a class="danger-link" href="{% url 'club:supprimer_membre_conseil' m.id %}">Supprimer</a>
-          </td>
-        </tr>
-      {% empty %}
-        <tr><td colspan="11">Aucun membre trouvé. Commencez par importer ou créer les adhérents, puis ajoutez les membres du conseil.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-
-<div class="card muted">
-  <strong>Règle de classement :</strong>
-  Président = 1, Vice-président = 2, Trésorier = 3, Secrétaire = 4,
-  Trésorier adjoint = 5, Secrétaire adjoint = 6. Le tiers sortant, le statut et l’ordre restent modifiables. Si un membre a plusieurs fonctions,
-  la fonction la plus haute est utilisée. Les ordres restent modifiables dans “Gérer les fonctions”.
+<table>
+<thead><tr><th>Personne</th><th>Fonctions</th>{% if configuration.gestion_sieges %}<th>Siège</th>{% endif %}<th>Période</th><th>Entrée</th><th>Sortie</th><th>Ratification</th><th>Actions</th></tr></thead>
+<tbody>
+{% for m in membres %}
+<tr>
+<td>{{ m.adherent.nom }} {{ m.adherent.prenom }}</td>
+<td>{{ m.fonctions_lisibles }}</td>
+{% if configuration.gestion_sieges %}<td>{{ m.siege|default:"—" }}{% if m.remplace_mandat %}<br><small>remplace {{ m.remplace_mandat.adherent }}</small>{% endif %}</td>{% endif %}
+<td>{{ m.date_debut|date:"d/m/Y"|default:"—" }} → {{ m.date_fin|date:"d/m/Y"|default:"—" }}</td>
+<td>{{ m.get_mode_entree_display }}</td>
+<td>{{ m.get_mode_sortie_display|default:"—" }}</td>
+<td>{{ m.get_statut_ratification_display }}</td>
+<td>
+<a href="{% url 'club:modifier_membre_conseil' m.id %}">Modifier</a> ·
+{% if m.actif %}<a href="{% url 'club:enregistrer_sortie_membre_conseil' m.id %}">Sortie</a>{% endif %}
+{% if m.mode_entree == 'coopte' and m.statut_ratification == 'provisoire' %} · <a href="{% url 'club:decider_cooptation' m.id %}">Décision AG</a>{% endif %}
+</td>
+</tr>
+{% empty %}<tr><td colspan="8">Aucun mandat trouvé.</td></tr>{% endfor %}
+</tbody>
+</table>
 </div>
 {% endblock %}

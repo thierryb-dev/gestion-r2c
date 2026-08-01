@@ -1,1 +1,4 @@
-{% extends "club/base.html" %}{% block content %}<div class="card"><h1>{{ titre }}</h1><p>{{ message }}</p><form method="post">{% csrf_token %}<button class="btn btn-danger">Confirmer</button><a class="btn" href="{{ retour }}">Annuler</a></form></div>{% endblock %}
+{% extends "club/base.html" %}
+{% block content %}
+<div class="card"><h1>{{ titre }}</h1><p>{{ message }}</p><div class="alert alert-warning">Si un historique de pointage existe, la personne sera archivée plutôt que supprimée afin de préserver les données.</div><form method="post">{% csrf_token %}<button class="btn btn-danger">Confirmer</button><a class="btn" href="{{ retour }}">Annuler</a></form></div>
+{% endblock %}
