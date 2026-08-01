@@ -1,51 +1,169 @@
-{% extends "club/base.html" %}{% block title %}{{ titre }}{% endblock %}{% block content %}
-<section class="page-header"><h1>{{ titre }}</h1></section>
-{% if aide_formulaire %}<div class="alert alert-info">{{ aide_formulaire }}</div>{% endif %}
-<div class="card">
-  <form method="post" enctype="multipart/form-data" novalidate>
-    {% csrf_token %}
-    {{ form.non_field_errors }}
-    {% for field in form %}
-      <p class="form-row {% if field.errors %}has-error{% endif %}">
-        <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
-        {% if field.field.widget.attrs.smart_select %}
-          <input class="form-control smart-select-filter" type="search" placeholder="Rechercher dans la liste…" data-target="{{ field.id_for_label }}" autocomplete="off">
-        {% endif %}
-        {{ field }}
-        {% if field.help_text %}<span class="helptext">{{ field.help_text }}</span>{% endif %}
-        {% for error in field.errors %}<span class="errorlist">{{ error }}</span>{% endfor %}
-      </p>
-    {% endfor %}
-    <div class="actions"><button class="btn btn-primary" type="submit">Enregistrer</button><button class="btn" type="button" onclick="history.back()">Annuler</button></div>
-  </form>
+{% extends "club/base.html" %}
+
+{% block title %}{{ titre }}{% endblock %}
+
+{% block content %}
+<div class="form-shell">
+  <section class="page-header">
+    <div>
+      <h1>{{ titre }}</h1>
+
+      {% if aide_formulaire %}
+        <p>{{ aide_formulaire }}</p>
+      {% else %}
+        <p>Complétez les informations ci-dessous puis enregistrez.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  {% if aide_formulaire %}
+    <div class="alert alert-info">
+      {{ aide_formulaire }}
+    </div>
+  {% endif %}
+
+  <section class="card form-card">
+    <form method="post" enctype="multipart/form-data" novalidate>
+      {% csrf_token %}
+
+      {% if form.non_field_errors %}
+        <div class="messages">
+          <div class="msg error" role="alert">
+            <span class="msg-indicator" aria-hidden="true"></span>
+            <span>{{ form.non_field_errors }}</span>
+          </div>
+        </div>
+      {% endif %}
+
+      <div class="form-grid">
+        {% for field in form %}
+          <div
+            class="form-row
+            {% if field.errors %}has-error{% endif %}
+            {% if field.field.widget.input_type == 'textarea' %}is-full{% endif %}"
+          >
+            <label for="{{ field.id_for_label }}">
+              {{ field.label }}
+              {% if field.field.required %}
+                <span class="text-danger" aria-label="Champ obligatoire">*</span>
+              {% endif %}
+            </label>
+
+            {% if field.field.widget.attrs.smart_select %}
+              <input
+                class="form-control smart-select-filter"
+                type="search"
+                placeholder="Rechercher dans la liste…"
+                data-target="{{ field.id_for_label }}"
+                autocomplete="off"
+              >
+            {% endif %}
+
+            {{ field }}
+
+            {% if field.help_text %}
+              <span class="helptext">{{ field.help_text }}</span>
+            {% endif %}
+
+            {% for error in field.errors %}
+              <span class="errorlist" role="alert">{{ error }}</span>
+            {% endfor %}
+          </div>
+        {% endfor %}
+      </div>
+
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">
+          Enregistrer
+        </button>
+
+        <button class="btn" type="button" id="form-cancel-button">
+          Annuler
+        </button>
+      </div>
+    </form>
+  </section>
 </div>
+{% endblock %}
+
+{% block extra_js %}
 <script>
-(function(){
-  function normalise(value){return (value || '').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
-  document.querySelectorAll('.smart-select-filter').forEach(function(input){
+(function () {
+  function normalise(value) {
+    return (value || "")
+      .toString()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+  }
+
+  document.querySelectorAll(".smart-select-filter").forEach(function (input) {
     var select = document.getElementById(input.dataset.target);
-    if(!select || !select.options){ input.style.display='none'; return; }
-    var original = Array.from(select.options).map(function(option){
-      return {value: option.value, text: option.text, selected: option.selected, disabled: option.disabled};
+
+    if (!select || !select.options) {
+      input.style.display = "none";
+      return;
+    }
+
+    var original = Array.from(select.options).map(function (option) {
+      return {
+        value: option.value,
+        text: option.text,
+        selected: option.selected,
+        disabled: option.disabled
+      };
     });
-    input.addEventListener('input', function(){
-      var terms = normalise(input.value).split(/\s+/).filter(Boolean);
-      var selectedValues = Array.from(select.selectedOptions || []).map(function(o){return o.value;});
-      select.innerHTML = '';
-      original.forEach(function(item){
+
+    input.addEventListener("input", function () {
+      var terms = normalise(input.value)
+        .split(/\s+/)
+        .filter(Boolean);
+
+      var selectedValues = Array.from(select.selectedOptions || [])
+        .map(function (option) {
+          return option.value;
+        });
+
+      select.innerHTML = "";
+
+      original.forEach(function (item) {
         var haystack = normalise(item.text);
-        var keep = terms.length === 0 || terms.every(function(term){ return haystack.indexOf(term) !== -1; });
-        if(keep || selectedValues.indexOf(item.value) !== -1 || item.value === ''){
-          var option = document.createElement('option');
+        var keep = (
+          terms.length === 0 ||
+          terms.every(function (term) {
+            return haystack.indexOf(term) !== -1;
+          })
+        );
+
+        if (
+          keep ||
+          selectedValues.indexOf(item.value) !== -1 ||
+          item.value === ""
+        ) {
+          var option = document.createElement("option");
           option.value = item.value;
           option.text = item.text;
           option.disabled = item.disabled;
-          option.selected = selectedValues.indexOf(item.value) !== -1 || (selectedValues.length === 0 && item.selected);
+          option.selected = (
+            selectedValues.indexOf(item.value) !== -1 ||
+            (
+              selectedValues.length === 0 &&
+              item.selected
+            )
+          );
           select.appendChild(option);
         }
       });
     });
   });
+
+  var cancelButton = document.getElementById("form-cancel-button");
+
+  if (cancelButton) {
+    cancelButton.addEventListener("click", function () {
+      window.history.back();
+    });
+  }
 })();
 </script>
 {% endblock %}

@@ -47,15 +47,99 @@ urlpatterns = [
     path('evenements/<int:evenement_id>/inviter-adherents/', views.inviter_adherents_evenement, name='inviter_adherents_evenement'),
     path('evenements/<int:evenement_id>/reponses/ajouter/', views.ajouter_reponse_evenement, name='ajouter_reponse_evenement'),
     path('r/evenement/<str:token>/', views.repondre_evenement, name='repondre_evenement'),
-    path('course-nature/', views.liste_courses_nature, name='liste_courses_nature'),
-    path('course-nature/ajouter/', views.creer_course_nature, name='creer_course_nature'),
-    path('course-nature/<int:course_id>/', views.detail_course_nature, name='detail_course_nature'),
-    path('course-nature/<int:course_id>/modifier/', views.modifier_course_nature, name='modifier_course_nature'),
-    path('course-nature/<int:course_id>/services-defaut/', views.creer_services_defaut_course, name='creer_services_defaut_course'),
-    path('course-nature/<int:course_id>/services/ajouter/', views.ajouter_service_course, name='ajouter_service_course'),
-    path('course-nature/<int:course_id>/benevoles/ajouter/', views.ajouter_benevole_course, name='ajouter_benevole_course'),
-    path('course-nature/<int:course_id>/inviter-adherents/', views.inviter_adherents_course, name='inviter_adherents_course'),
-    path('r/course-nature/<str:token>/', views.repondre_benevolat_course, name='repondre_benevolat_course'),
+    # Manifestations opérationnelles
+    path(
+        'manifestations/',
+        views.liste_manifestations,
+        name='liste_manifestations',
+    ),
+    path(
+        'manifestations/ajouter/',
+        views.creer_manifestation,
+        name='creer_manifestation',
+    ),
+    path(
+        'manifestations/<int:manifestation_id>/',
+        views.detail_manifestation,
+        name='detail_manifestation',
+    ),
+    path(
+        'manifestations/<int:manifestation_id>/modifier/',
+        views.modifier_manifestation,
+        name='modifier_manifestation',
+    ),
+    path(
+        'manifestations/<int:manifestation_id>/services-defaut/',
+        views.creer_services_defaut_manifestation,
+        name='creer_services_defaut_manifestation',
+    ),
+    path(
+        'manifestations/<int:manifestation_id>/services/ajouter/',
+        views.ajouter_service_manifestation,
+        name='ajouter_service_manifestation',
+    ),
+    path(
+        'manifestations/<int:manifestation_id>/benevoles/ajouter/',
+        views.ajouter_benevole_manifestation,
+        name='ajouter_benevole_manifestation',
+    ),
+    path(
+        'manifestations/<int:manifestation_id>/inviter-adherents/',
+        views.inviter_adherents_manifestation,
+        name='inviter_adherents_manifestation',
+    ),
+    path(
+        'r/manifestation/<str:token>/',
+        views.repondre_benevolat_manifestation,
+        name='repondre_benevolat_manifestation',
+    ),
+
+    # Alias temporaires de compatibilité avec les anciennes URLs Course nature.
+    path(
+        'course-nature/',
+        views.liste_manifestations,
+        name='liste_courses_nature',
+    ),
+    path(
+        'course-nature/ajouter/',
+        views.creer_manifestation,
+        name='creer_course_nature',
+    ),
+    path(
+        'course-nature/<int:manifestation_id>/',
+        views.detail_manifestation,
+        name='detail_course_nature',
+    ),
+    path(
+        'course-nature/<int:manifestation_id>/modifier/',
+        views.modifier_manifestation,
+        name='modifier_course_nature',
+    ),
+    path(
+        'course-nature/<int:manifestation_id>/services-defaut/',
+        views.creer_services_defaut_manifestation,
+        name='creer_services_defaut_course',
+    ),
+    path(
+        'course-nature/<int:manifestation_id>/services/ajouter/',
+        views.ajouter_service_manifestation,
+        name='ajouter_service_course',
+    ),
+    path(
+        'course-nature/<int:manifestation_id>/benevoles/ajouter/',
+        views.ajouter_benevole_manifestation,
+        name='ajouter_benevole_course',
+    ),
+    path(
+        'course-nature/<int:manifestation_id>/inviter-adherents/',
+        views.inviter_adherents_manifestation,
+        name='inviter_adherents_course',
+    ),
+    path(
+        'r/course-nature/<str:token>/',
+        views.repondre_benevolat_manifestation,
+        name='repondre_benevolat_course',
+    ),
     path('seances/', views.liste_seances, name='liste_seances'),
 
     # Alias avec accent pour éviter les erreurs si l'utilisateur saisit /club/séances/ manuellement.

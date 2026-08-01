@@ -1,0 +1,98 @@
+{% load static %}
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <title>Créer le premier club</title>
+
+  <link rel="stylesheet" href="{% static 'club/css/club.css' %}">
+</head>
+
+<body>
+  <main class="container" style="max-width: 900px; padding-top: 3rem;">
+    <section class="card">
+      <header style="margin-bottom: 2rem;">
+        <p style="margin: 0 0 .5rem;">
+          Étape {{ etape }} sur {{ total_etapes }}
+        </p>
+
+        <div
+          aria-label="Progression"
+          style="height: 8px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-bottom: 1.5rem;"
+        >
+          <div
+            style="height: 100%; width: {{ progression }}%; background: currentColor;"
+          ></div>
+        </div>
+
+        <h1>Premier club</h1>
+
+        <p>
+          Crée le premier club rattaché à
+          <strong>{{ organization_name }}</strong>.
+        </p>
+      </header>
+
+      {% if messages %}
+        <div class="messages" aria-live="polite">
+          {% for message in messages %}
+            <div
+              class="msg {{ message.tags }}"
+              role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}"
+            >
+              {{ message }}
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      {% if form.non_field_errors %}
+        <div class="msg error" role="alert">
+          {{ form.non_field_errors }}
+        </div>
+      {% endif %}
+
+      <form method="post" novalidate>
+        {% csrf_token %}
+
+        <div class="form-grid">
+          {% for field in form %}
+            <div class="form-field">
+              <label for="{{ field.id_for_label }}">
+                {{ field.label }}
+                {% if field.field.required %}
+                  <span aria-hidden="true">*</span>
+                {% endif %}
+              </label>
+
+              {{ field }}
+
+              {% if field.help_text %}
+                <small>{{ field.help_text }}</small>
+              {% endif %}
+
+              {% for error in field.errors %}
+                <div class="field-error" role="alert">
+                  {{ error }}
+                </div>
+              {% endfor %}
+            </div>
+          {% endfor %}
+        </div>
+
+        <div style="display: flex; gap: 1rem; margin-top: 2rem; flex-wrap: wrap;">
+          <a href="{% url 'bootstrap:organisation' %}" class="btn">
+            Retour
+          </a>
+
+          <button type="submit" class="btn btn-primary">
+            Continuer vers la confirmation
+          </button>
+        </div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

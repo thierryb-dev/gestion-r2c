@@ -27,3 +27,34 @@ staticfiles/
 Thumbs.db
 .vscode/
 .idea/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Environnement local
+.venv/
+venv/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Bases SQLite et sauvegardes
+*.sqlite3
+*.sqlite3-journal
+db_*.sqlite3
+db_backup*
+db_avant_*
+
+# Sauvegardes et dossiers temporaires
+sauvegardes_code/
+temp_services/
+quarantaine-*/
+
+# Éditeurs et système
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

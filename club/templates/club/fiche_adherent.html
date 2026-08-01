@@ -1,1 +1,55 @@
-{% extends "club/base.html" %}{% block content %}<section class="page-header"><h1>{{ adherent }}</h1><div>{% if can_club.adherents_change %}<a class="btn" href="{% url 'club:modifier_adherent' adherent.id %}">Modifier</a><a class="btn btn-primary" href="{% url 'club:ajouter_activite_adherent' adherent.id %}">Ajouter une activité</a>{% endif %}</div></section><div class="grid"><div class="card"><h2>Coordonnées</h2><p>{{ adherent.email|default:"—" }}</p><p>{{ adherent.telephone|default:"—" }}</p><p>{{ adherent.get_statut_display }}</p></div><div class="card"><h2>Statistiques saison</h2><p>Présence : {{ stats.taux_presence }} %</p><p>Score : {{ stats.score_moyen }} %</p></div></div><div class="card"><h2>Historique adhésions club</h2><ul>{% for a in adhesions %}<li>{{ a.saison }} — {{ a.date_adhesion|date:"d/m/Y" }} — {{ a.get_statut_display }}</li>{% empty %}<li>Aucune adhésion saisonnière.</li>{% endfor %}</ul></div><div class="card"><h2>Activités</h2><ul>{% for i in inscriptions %}<li>{{ i.activite }} — {{ i.saison }} — du {{ i.date_debut|date:"d/m/Y" }} au {{ i.date_fin_effective|date:"d/m/Y" }}</li>{% empty %}<li>Aucune activité.</li>{% endfor %}</ul></div><div class="card"><h2>Derniers pointages</h2><ul>{% for p in presences %}<li>{{ p.seance.date|date:"d/m/Y" }} — {{ p.seance.activite }} — {{ p.get_statut_display }}</li>{% empty %}<li>Aucun pointage.</li>{% endfor %}</ul></div>{% endblock %}
+{% extends "club/base.html" %}
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>{{ adherent }}</h1>
+    <p>Identité permanente et historique d’appartenance à l’association.</p>
+  </div>
+  <div class="actions">
+    {% if can_club.adherents_change %}
+      <a class="btn" href="{% url 'club:modifier_adherent' adherent.id %}">Modifier</a>
+      <a class="btn btn-primary" href="{% url 'club:ajouter_activite_adherent' adherent.id %}">Ajouter une activité</a>
+    {% endif %}
+    {% if can_club.adherents_delete %}
+      <a class="btn btn-danger" href="{% url 'club:supprimer_adherent' adherent.id %}">
+        {% if peut_etre_supprime %}Supprimer{% else %}Archiver{% endif %}
+      </a>
+    {% endif %}
+  </div>
+</section>
+<div class="grid">
+  <div class="card">
+    <h2>Coordonnées</h2>
+    <p>{{ adherent.email|default:"—" }}</p>
+    <p>{{ adherent.telephone|default:"—" }}</p>
+    <p><strong>Statut permanent :</strong> {{ adherent.get_statut_display }}</p>
+    <p><strong>Première adhésion connue :</strong> {{ adherent.premiere_adhesion_connue|date:"d/m/Y"|default:"—" }}</p>
+  </div>
+  <div class="card">
+    <h2>Statistiques saison</h2>
+    <p>Présence : {{ stats.taux_presence }} %</p>
+    <p>Score : {{ stats.score_moyen }} %</p>
+    <p class="muted">Seules les personnes inscrites à une activité et incluses dans les statistiques régulières sont comptabilisées.</p>
+  </div>
+</div>
+<div class="card table-responsive">
+  <h2>Historique d’appartenance à l’association</h2>
+  <table>
+    <thead><tr><th>Saison</th><th>Nature</th><th>Profil</th><th>Date</th><th>Statut</th><th>Statistiques</th></tr></thead>
+    <tbody>
+      {% for a in adhesions %}
+        <tr>
+          <td>{{ a.saison }}</td>
+          <td><strong>{{ a.libelle_type_adhesion }}</strong></td>
+          <td>{{ a.get_profil_display }}</td>
+          <td>{{ a.date_adhesion|date:"d/m/Y" }}</td>
+          <td>{{ a.get_statut_display }}</td>
+          <td>{{ a.inclure_statistiques|yesno:"Incluse,Exclue" }}</td>
+        </tr>
+      {% empty %}<tr><td colspan="6">Aucune adhésion saisonnière.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="card"><h2>Activités</h2><ul>{% for i in inscriptions %}<li>{{ i.activite }} — {{ i.saison }} — du {{ i.date_debut|date:"d/m/Y" }} au {{ i.date_fin_effective|date:"d/m/Y" }}</li>{% empty %}<li>Aucune activité : une personne peut néanmoins être membre de l’association.</li>{% endfor %}</ul></div>
+<div class="card"><h2>Derniers pointages</h2><ul>{% for p in presences %}<li>{{ p.seance.date|date:"d/m/Y" }} — {{ p.seance.activite }} — {{ p.get_statut_display }}</li>{% empty %}<li>Aucun pointage.</li>{% endfor %}</ul></div>
+{% endblock %}

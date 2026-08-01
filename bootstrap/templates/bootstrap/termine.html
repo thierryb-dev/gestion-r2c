@@ -1,0 +1,69 @@
+{% load static %}
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <title>Configuration terminée</title>
+
+  <link rel="stylesheet" href="{% static 'club/css/club.css' %}">
+</head>
+
+<body>
+  <main class="container" style="max-width: 760px; padding-top: 3rem;">
+    <section class="card">
+      <header style="margin-bottom: 2rem;">
+        <p style="margin: 0 0 .5rem;">
+          Étape {{ etape }} sur {{ total_etapes }}
+        </p>
+
+        <div
+          aria-label="Progression"
+          style="height: 8px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-bottom: 1.5rem;"
+        >
+          <div
+            style="height: 100%; width: {{ progression }}%; background: currentColor;"
+          ></div>
+        </div>
+
+        <h1>Configuration terminée</h1>
+
+        <p>
+          La première organisation, son club principal et votre rôle
+          de propriétaire ont été créés avec succès.
+        </p>
+      </header>
+
+      {% if messages %}
+        <div class="messages" aria-live="polite">
+          {% for message in messages %}
+            <div
+              class="msg {{ message.tags }}"
+              role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}"
+            >
+              {{ message }}
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      <div class="card" style="margin-bottom: 1.5rem;">
+        <h2>Prochaines étapes</h2>
+
+        <ol>
+          <li>créer une saison sportive ;</li>
+          <li>créer les activités ;</li>
+          <li>ajouter les premiers adhérents ;</li>
+          <li>configurer les lieux et les séances ;</li>
+          <li>tester les inscriptions, sondages et pointages.</li>
+        </ol>
+      </div>
+
+      <a href="{% url 'club:tableau_bord' %}" class="btn btn-primary">
+        Accéder au tableau de bord
+      </a>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,160 +1,237 @@
+{% load static %}
 <!doctype html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Running Club Croisicais{% endblock %}</title>
-  {% load static %}
+
+  <title>
+    {% block title %}{{ brand_name|default:platform_name }}{% endblock %}
+  </title>
+
+  <meta
+    name="description"
+    content="{{ brand_tagline|default:platform_tagline|default:brand_name }}"
+  >
+  <meta name="theme-color" content="#0f172a">
+
   <link rel="stylesheet" href="{% static 'club/css/club.css' %}">
+  {% block extra_css %}{% endblock %}
 </head>
+
 <body>
-<div class="app-shell">
-  <aside class="sidebar" aria-label="Navigation principale">
-    <div class="sidebar-brand">
-      <div class="brand-mark">RC</div>
-      <div>
-        <strong>Running Club</strong>
-        <span>Croisicais</span>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Navigation principale">
+      <div class="sidebar-top">
+        <a
+          class="sidebar-brand"
+          href="{% url 'club:tableau_bord' %}"
+          aria-label="Accueil — {{ brand_name|default:platform_name }}"
+        >
+          <div class="brand-mark" aria-hidden="true">
+            {{ brand_short_name|default:platform_short_name }}
+          </div>
+
+          <div class="brand-copy">
+            <strong>{{ brand_name|default:platform_name }}</strong>
+            {% if brand_tagline %}
+              <span>{{ brand_tagline }}</span>
+            {% elif platform_tagline %}
+              <span>{{ platform_tagline }}</span>
+            {% endif %}
+          </div>
+        </a>
+
+        {% if current_organization %}
+          <div class="organization-chip">
+            <span class="organization-chip-label">Espace actif</span>
+            <strong>{{ current_organization }}</strong>
+          </div>
+        {% endif %}
       </div>
+
+      <nav class="side-nav" aria-label="Menu principal">
+        {% if can_club.dashboard %}
+          <a
+            class="nav-link {% if request.resolver_match.url_name == 'tableau_bord' %}is-active{% endif %}"
+            href="{% url 'club:tableau_bord' %}"
+          >
+            <span class="nav-icon" aria-hidden="true">⌂</span>
+            <span>Vue d’ensemble</span>
+          </a>
+        {% endif %}
+
+        {% if can_club.association_view or can_club.saisons_change or can_club.activites_change %}
+          <details class="nav-group" open>
+            <summary><span class="nav-icon" aria-hidden="true">◆</span><span>Démarrage</span></summary>
+            <div class="nav-submenu">
+              {% if can_club.association_view %}<a href="{% url 'club:fiche_association' %}">Fiche association</a>{% endif %}
+              {% if can_club.saisons_change %}<a href="{% url 'club:liste_saisons' %}">Saisons sportives</a>{% endif %}
+              {% if can_club.activites_change %}<a href="{% url 'club:liste_activites' %}">Activités</a>{% endif %}
+            </div>
+          </details>
+        {% endif %}
+
+        {% if can_club.import_contacts or can_club.adherents_change or can_club.adherents_view %}
+          <details class="nav-group" open>
+            <summary><span class="nav-icon" aria-hidden="true">◉</span><span>Adhérents</span></summary>
+            <div class="nav-submenu">
+              {% if can_club.import_contacts %}<a href="{% url 'club:import_google_contacts' %}">Import Google Contacts</a>{% endif %}
+              {% if can_club.adherents_change %}<a href="{% url 'club:creer_adherent' %}">Créer un adhérent</a>{% endif %}
+              {% if can_club.adherents_view %}<a href="{% url 'club:liste_adherents' %}">Liste des adhérents</a>{% endif %}
+            </div>
+          </details>
+        {% endif %}
+
+        {% if can_club.inscriptions_change or can_club.inscriptions_view %}
+          <details class="nav-group" open>
+            <summary><span class="nav-icon" aria-hidden="true">✓</span><span>Inscriptions</span></summary>
+            <div class="nav-submenu">
+              {% if can_club.inscriptions_change %}<a href="{% url 'club:adhesion_groupe_saison' %}">Renouveler les adhésions</a>{% endif %}
+              {% if can_club.inscriptions_view %}<a href="{% url 'club:liste_adhesions_saison' %}">Adhésions saisonnières</a>{% endif %}
+              {% if can_club.inscriptions_change %}<a href="{% url 'club:inscription_groupe_activite' %}">Inscription groupée</a>{% endif %}
+              {% if can_club.inscriptions_view %}
+                <a href="{% url 'club:liste_inscriptions_par_activite' %}">Liste par activité</a>
+                <a href="{% url 'club:liste_inscriptions' %}">Inscriptions aux activités</a>
+                <a href="{% url 'club:matrice_inscriptions' %}">Matrice des inscriptions</a>
+              {% endif %}
+            </div>
+          </details>
+        {% endif %}
+
+        {% if can_club.conseil_view or can_club.conseil_change %}
+          <details class="nav-group">
+            <summary><span class="nav-icon" aria-hidden="true">◇</span><span>Conseil</span></summary>
+            <div class="nav-submenu">
+              {% if can_club.conseil_view %}<a href="{% url 'club:liste_conseil' %}">Conseil d’administration</a>{% endif %}
+              {% if can_club.conseil_change %}
+                <a href="{% url 'club:liste_fonctions_conseil' %}">Fonctions du conseil</a>
+                <a href="{% url 'club:ajouter_membres_conseil_groupe' %}">Ajout groupé</a>
+                <a href="{% url 'club:creer_membre_conseil' %}">Ajouter un membre</a>
+              {% endif %}
+            </div>
+          </details>
+        {% endif %}
+
+        {% if can_club.seances_change or can_club.seances_view or can_club.sondages_view or can_club.pointage %}
+          <details class="nav-group" open>
+            <summary><span class="nav-icon" aria-hidden="true">◫</span><span>Séances</span></summary>
+            <div class="nav-submenu">
+              {% if can_club.seances_change %}
+                <a href="{% url 'club:liste_lieux_seance' %}">Lieux de séance</a>
+                <a href="{% url 'club:creer_seance' %}">Déclarer une séance</a>
+              {% endif %}
+              {% if can_club.seances_view %}<a href="{% url 'club:liste_seances' %}">Séances déclarées</a>{% endif %}
+              {% if can_club.sondages_view %}<a href="{% url 'club:liste_sondages' %}">Sondages WhatsApp</a>{% endif %}
+              {% if can_club.pointage %}<a href="{% url 'club:liste_pointage' %}">Pointage</a>{% endif %}
+            </div>
+          </details>
+        {% endif %}
+
+        {% if can_club.evenements_view or can_club.course_nature_view %}
+          <details class="nav-group">
+            <summary><span class="nav-icon" aria-hidden="true">✦</span><span>Événements</span></summary>
+            <div class="nav-submenu">
+              {% if can_club.evenements_view %}<a href="{% url 'club:liste_evenements' %}">Événements du club</a>{% endif %}
+              {% if can_club.course_nature_view %}<a href="{% url 'club:liste_manifestations' %}">Manifestations</a>{% endif %}
+            </div>
+          </details>
+        {% endif %}
+
+        {% if can_club.stats_view or can_club.relances_view or can_club.export_data %}
+          <details class="nav-group">
+            <summary><span class="nav-icon" aria-hidden="true">▥</span><span>Pilotage</span></summary>
+            <div class="nav-submenu">
+              {% if can_club.stats_view %}<a href="{% url 'club:statistiques' %}">Statistiques</a>{% endif %}
+              {% if can_club.relances_view %}<a href="{% url 'club:relances' %}">Relances</a>{% endif %}
+              {% if can_club.export_data %}
+                <a href="{% url 'club:export_adherents_csv' %}">Export des adhérents</a>
+                <a href="{% url 'club:export_presences_csv' %}">Export des présences</a>
+                <a href="{% url 'club:export_total_application' %}">Sauvegarde complète</a>
+              {% endif %}
+            </div>
+          </details>
+        {% endif %}
+
+        {% if request.user.is_staff %}
+          <details class="nav-group">
+            <summary><span class="nav-icon" aria-hidden="true">⚙</span><span>Administration</span></summary>
+            <div class="nav-submenu"><a href="{% url 'admin:index' %}">Administration Django</a></div>
+          </details>
+        {% endif %}
+
+        {% if can_club.reset_app %}
+          <details class="nav-group nav-danger">
+            <summary><span class="nav-icon" aria-hidden="true">!</span><span>Zone avancée</span></summary>
+            <div class="nav-submenu">
+              <a href="{% url 'club:importer_total_application' %}">Importer une sauvegarde</a>
+              <a href="{% url 'club:remise_a_blanc' %}">Remise à blanc</a>
+            </div>
+          </details>
+        {% endif %}
+      </nav>
+
+      {% if request.user.is_authenticated %}
+        <div class="sidebar-user">
+          <div class="sidebar-user-avatar" aria-hidden="true">
+            {{ request.user.get_username|slice:":1"|upper }}
+          </div>
+          <div class="sidebar-user-copy">
+            <span class="sidebar-user-name">{{ request.user.get_full_name|default:request.user.get_username }}</span>
+            <span class="sidebar-user-context">
+              {% if request.user.is_superuser %}Super administrateur{% elif request.user.is_staff %}Administrateur{% else %}Utilisateur{% endif %}
+            </span>
+          </div>
+        </div>
+      {% endif %}
+    </aside>
+
+    <div class="content-panel">
+      <header class="mobile-topbar">
+        <details class="mobile-menu">
+          <summary aria-label="Ouvrir le menu principal">☰ Menu</summary>
+          <nav class="mobile-nav" aria-label="Navigation mobile">
+            {% if can_club.dashboard %}<a href="{% url 'club:tableau_bord' %}">Vue d’ensemble</a>{% endif %}
+            {% if can_club.association_view %}<a href="{% url 'club:fiche_association' %}">Association</a>{% endif %}
+            {% if can_club.saisons_change %}<a href="{% url 'club:liste_saisons' %}">Saisons</a>{% endif %}
+            {% if can_club.activites_change %}<a href="{% url 'club:liste_activites' %}">Activités</a>{% endif %}
+            {% if can_club.adherents_view %}<a href="{% url 'club:liste_adherents' %}">Adhérents</a>{% endif %}
+            {% if can_club.inscriptions_view %}<a href="{% url 'club:liste_inscriptions' %}">Inscriptions</a>{% endif %}
+            {% if can_club.seances_view %}<a href="{% url 'club:liste_seances' %}">Séances</a>{% endif %}
+            {% if can_club.sondages_view %}<a href="{% url 'club:liste_sondages' %}">Sondages</a>{% endif %}
+            {% if can_club.pointage %}<a href="{% url 'club:liste_pointage' %}">Pointage</a>{% endif %}
+            {% if can_club.evenements_view %}<a href="{% url 'club:liste_evenements' %}">Événements</a>{% endif %}
+            {% if can_club.course_nature_view %}<a href="{% url 'club:liste_manifestations' %}">Manifestations</a>{% endif %}
+            {% if can_club.stats_view %}<a href="{% url 'club:statistiques' %}">Statistiques</a>{% endif %}
+            {% if can_club.relances_view %}<a href="{% url 'club:relances' %}">Relances</a>{% endif %}
+            {% if can_club.export_data %}<a href="{% url 'club:export_total_application' %}">Sauvegarde</a>{% endif %}
+            {% if request.user.is_staff %}<a href="{% url 'admin:index' %}">Administration</a>{% endif %}
+          </nav>
+        </details>
+
+        <a class="mobile-brand" href="{% url 'club:tableau_bord' %}" aria-label="Accueil — {{ brand_name|default:platform_name }}">
+          <span class="mobile-brand-mark" aria-hidden="true">{{ brand_short_name|default:platform_short_name }}</span>
+          <strong>{{ brand_name|default:platform_name }}</strong>
+        </a>
+      </header>
+
+      <main class="container" id="contenu-principal" tabindex="-1">
+        {% if messages %}
+          <div class="messages" aria-live="polite" aria-atomic="true">
+            {% for message in messages %}
+              <div class="msg {{ message.tags }}" role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}">
+                <span class="msg-indicator" aria-hidden="true"></span>
+                <span>{{ message }}</span>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        {% block content %}{% endblock %}
+      </main>
     </div>
-
-    <nav class="side-nav">
-      {% if can_club.dashboard %}
-      <a class="nav-link" href="{% url 'club:tableau_bord' %}">🏠 Vue d’ensemble</a>
-      {% endif %}
-
-      <details class="nav-group" open>
-        <summary>🚀 Démarrage</summary>
-        <div class="nav-submenu">
-          {% if can_club.association_view %}<a href="{% url 'club:fiche_association' %}">1. Fiche association</a>{% endif %}
-          {% if can_club.saisons_change %}<a href="{% url 'club:liste_saisons' %}">2. Saisons sportives</a>{% endif %}
-          {% if can_club.activites_change %}<a href="{% url 'club:liste_activites' %}">3. Activités</a>{% endif %}
-        </div>
-      </details>
-
-      <details class="nav-group" open>
-        <summary>👥 Adhérents</summary>
-        <div class="nav-submenu">
-          {% if can_club.import_contacts %}<a href="{% url 'club:import_google_contacts' %}">4. Import Google Contacts</a>{% endif %}
-          {% if can_club.adherents_change %}<a href="{% url 'club:creer_adherent' %}">Créer un adhérent</a>{% endif %}
-          {% if can_club.adherents_view %}<a href="{% url 'club:liste_adherents' %}">Liste des adhérents</a>{% endif %}
-        </div>
-      </details>
-
-      <details class="nav-group" open>
-        <summary>✅ Inscriptions</summary>
-        <div class="nav-submenu">
-          {% if can_club.inscriptions_change %}<a href="{% url 'club:adhesion_groupe_saison' %}">5. Renouveler adhésions saison</a>{% endif %}
-          {% if can_club.inscriptions_view %}<a href="{% url 'club:liste_adhesions_saison' %}">Adhésions saisonnières</a>{% endif %}
-          {% if can_club.inscriptions_change %}<a href="{% url 'club:inscription_groupe_activite' %}">6. Inscription groupée activités</a>{% endif %}
-          {% if can_club.inscriptions_view %}<a href="{% url 'club:liste_inscriptions_par_activite' %}">Liste par activité / saison</a>{% endif %}
-          {% if can_club.inscriptions_view %}<a href="{% url 'club:liste_inscriptions' %}">Inscriptions aux activités</a>{% endif %}
-          {% if can_club.inscriptions_view %}<a href="{% url 'club:matrice_inscriptions' %}">Matrice des inscriptions</a>{% endif %}
-        </div>
-      </details>
-
-      <details class="nav-group" open>
-        <summary>🏛 Conseil d’administration</summary>
-        <div class="nav-submenu">
-          {% if can_club.conseil_view %}<a href="{% url 'club:liste_conseil' %}">7. Conseil d’administration</a>{% endif %}
-          {% if can_club.conseil_change %}<a href="{% url 'club:liste_fonctions_conseil' %}">Fonctions du conseil</a>{% endif %}
-          {% if can_club.conseil_change %}<a href="{% url 'club:ajouter_membres_conseil_groupe' %}">Ajout groupé au conseil</a>{% endif %}
-          {% if can_club.conseil_change %}<a href="{% url 'club:creer_membre_conseil' %}">Ajouter un membre</a>{% endif %}
-        </div>
-      </details>
-
-      <details class="nav-group" open>
-        <summary>📅 Séances</summary>
-        <div class="nav-submenu">
-          {% if can_club.seances_change %}<a href="{% url 'club:liste_lieux_seance' %}">8. Lieux RDV / lieux de séance</a>{% endif %}
-          {% if can_club.seances_change %}<a href="{% url 'club:creer_seance' %}">9. Déclarer une séance</a>{% endif %}
-          {% if can_club.seances_view %}<a href="{% url 'club:liste_seances' %}">10. Visualiser les séances déclarées</a>{% endif %}
-          {% if can_club.sondages_view %}<a href="{% url 'club:liste_sondages' %}">11. Sondages WhatsApp</a>{% endif %}
-          {% if can_club.pointage %}<a href="{% url 'club:liste_pointage' %}">12. Pointage</a>{% endif %}
-        </div>
-      </details>
-
-      <details class="nav-group">
-        <summary>🎉 Événements</summary>
-        <div class="nav-submenu">
-          {% if can_club.evenements_view %}<a href="{% url 'club:liste_evenements' %}">Événements club</a>{% endif %}
-          {% if can_club.course_nature_view %}<a href="{% url 'club:liste_courses_nature' %}">Course nature</a>{% endif %}
-        </div>
-      </details>
-
-      <details class="nav-group">
-        <summary>📊 Pilotage</summary>
-        <div class="nav-submenu">
-          {% if can_club.stats_view %}<a href="{% url 'club:statistiques' %}">Statistiques</a>{% endif %}
-          {% if can_club.relances_view %}<a href="{% url 'club:relances' %}">Relances</a>{% endif %}
-          {% if can_club.export_data %}<a href="{% url 'club:export_adherents_csv' %}">Export adhérents</a>{% endif %}
-          {% if can_club.export_data %}<a href="{% url 'club:export_presences_csv' %}">Export présences</a>{% endif %}
-          {% if can_club.export_data %}<a href="{% url 'club:export_total_application' %}">Export total réimportable</a>{% endif %}
-        </div>
-      </details>
-
-      <details class="nav-group">
-        <summary>⚙ Admin Django</summary>
-        <div class="nav-submenu">
-          <a href="/admin/">Administration Django</a>
-        </div>
-      </details>
-
-      {% if can_club.reset_app %}
-      <details class="nav-group nav-danger">
-        <summary>⚙ Administration</summary>
-        <div class="nav-submenu">
-          <a href="{% url 'club:importer_total_application' %}">Importer sauvegarde totale</a>
-          <a href="{% url 'club:remise_a_blanc' %}">Remise à blanc</a>
-        </div>
-      </details>
-      {% endif %}
-    </nav>
-  </aside>
-
-  <div class="content-panel">
-    <header class="mobile-topbar">
-      <details class="mobile-menu">
-        <summary>☰ Menu</summary>
-        <nav class="mobile-nav">
-          {% if can_club.dashboard %}<a href="{% url 'club:tableau_bord' %}">Vue d’ensemble</a>{% endif %}
-          {% if can_club.association_view %}<a href="{% url 'club:fiche_association' %}">1. Association</a>{% endif %}
-          {% if can_club.saisons_change %}<a href="{% url 'club:liste_saisons' %}">2. Saisons</a>{% endif %}
-          {% if can_club.activites_change %}<a href="{% url 'club:liste_activites' %}">3. Activités</a>{% endif %}
-          {% if can_club.import_contacts %}<a href="{% url 'club:import_google_contacts' %}">4. Importer adhérents</a>{% endif %}
-          {% if can_club.adherents_view %}<a href="{% url 'club:liste_adherents' %}">Adhérents</a>{% endif %}
-          {% if can_club.inscriptions_change %}<a href="{% url 'club:adhesion_groupe_saison' %}">5. Adhésions saison</a>{% endif %}
-          {% if can_club.inscriptions_view %}<a href="{% url 'club:liste_adhesions_saison' %}">Adhésions</a>{% endif %}
-          {% if can_club.inscriptions_change %}<a href="{% url 'club:inscription_groupe_activite' %}">6. Inscriptions activités</a>{% endif %}
-          {% if can_club.inscriptions_view %}<a href="{% url 'club:liste_inscriptions_par_activite' %}">Liste activité/saison</a>{% endif %}
-          {% if can_club.inscriptions_view %}<a href="{% url 'club:liste_inscriptions' %}">Inscriptions</a>{% endif %}
-          {% if can_club.conseil_view %}<a href="{% url 'club:liste_conseil' %}">7. Conseil</a>{% endif %}
-          {% if can_club.seances_change %}<a href="{% url 'club:liste_lieux_seance' %}">8. Lieux RDV / spots</a>{% endif %}
-          {% if can_club.seances_change %}<a href="{% url 'club:creer_seance' %}">9. Déclarer une séance</a>{% endif %}
-          {% if can_club.seances_view %}<a href="{% url 'club:liste_seances' %}">10. Séances déclarées</a>{% endif %}
-          {% if can_club.sondages_view %}<a href="{% url 'club:liste_sondages' %}">11. Sondages WhatsApp</a>{% endif %}
-          {% if can_club.pointage %}<a href="{% url 'club:liste_pointage' %}">12. Pointage</a>{% endif %}
-          {% if can_club.evenements_view %}<a href="{% url 'club:liste_evenements' %}">Événements</a>{% endif %}
-          {% if can_club.course_nature_view %}<a href="{% url 'club:liste_courses_nature' %}">Course nature</a>{% endif %}
-          {% if can_club.stats_view %}<a href="{% url 'club:statistiques' %}">Statistiques</a>{% endif %}
-          {% if can_club.relances_view %}<a href="{% url 'club:relances' %}">Relances</a>{% endif %}
-          {% if can_club.export_data %}<a href="{% url 'club:export_total_application' %}">Export total</a>{% endif %}
-          {% if can_club.reset_app %}<a href="{% url 'club:importer_total_application' %}">Import total</a>{% endif %}
-          <a href="/admin/">Admin Django</a>
-        </nav>
-      </details>
-      <strong>Running Club Croisicais</strong>
-    </header>
-
-    <main class="container">
-      {% if messages %}
-        <div class="messages">
-          {% for message in messages %}<div class="msg {{ message.tags }}">{{ message }}</div>{% endfor %}
-        </div>
-      {% endif %}
-      {% block content %}{% endblock %}
-    </main>
   </div>
-</div>
+
+  {% block extra_js %}{% endblock %}
 </body>
 </html>
